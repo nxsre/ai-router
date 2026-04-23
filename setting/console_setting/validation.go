@@ -12,7 +12,11 @@ import (
 
 var (
 	urlRegex       = regexp.MustCompile(`^https?://(?:(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)*[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?|(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?))(?:\:[0-9]{1,5})?(?:/.*)?$`)
-	dangerousChars = []string{"<script", "<iframe", "javascript:", "onload=", "onerror=", "onclick="}
+	dangerousChars = []string{
+		"<script", "<iframe", "javascript:", "vbscript:", "data:text/html",
+		"onload=", "onerror=", "onclick=", "onmouseover=", "onfocus=", "onpointer",
+		"<svg", "<object", "<embed", "<link", "<meta", "<style", "<base",
+	}
 	validColors    = map[string]bool{
 		"blue": true, "green": true, "cyan": true, "purple": true, "pink": true,
 		"red": true, "orange": true, "amber": true, "yellow": true, "lime": true,
@@ -175,9 +179,17 @@ func validateAnnouncements(announcementsStr string) error {
 		if len(content) > 500 {
 			return fmt.Errorf("第%d个公告的内容长度不能超过500字符", i+1)
 		}
+		if err := checkDangerousContent(content, i+1, "公告内容"); err != nil {
+			return err
+		}
 		if extra, exists := ann["extra"]; exists {
 			if extraStr, ok := extra.(string); ok && len(extraStr) > 200 {
 				return fmt.Errorf("第%d个公告的说明长度不能超过200字符", i+1)
+			}
+			if extraStr, ok := extra.(string); ok && extraStr != "" {
+				if err := checkDangerousContent(extraStr, i+1, "公告说明"); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -206,6 +218,12 @@ func validateFAQ(faqStr string) error {
 		}
 		if len(answer) > 1000 {
 			return fmt.Errorf("第%d个FAQ的答案长度不能超过1000字符", i+1)
+		}
+		if err := checkDangerousContent(question, i+1, "FAQ问题"); err != nil {
+			return err
+		}
+		if err := checkDangerousContent(answer, i+1, "FAQ答案"); err != nil {
+			return err
 		}
 	}
 	return nil

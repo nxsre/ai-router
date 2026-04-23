@@ -20,6 +20,7 @@ For commercial licensing, please contact support@quantumnous.com
 import React from 'react';
 import { Navigate } from 'react-router-dom';
 import { history } from './history';
+import { emitForce2FASetupRequired } from './force2faSetupSignal';
 
 export function authHeader() {
   // return authorization header with jwt token
@@ -47,6 +48,16 @@ function PrivateRoute({ children }) {
     return <Navigate to='/login' state={{ from: history.location }} />;
   }
   return children;
+}
+
+/** 登录成功后导航；全员强制 2FA 且未绑定时进入个人中心两步验证区域 */
+export function navigateAfterLogin(navigate, data, defaultPath = '/console') {
+  if (data && data.require_force_2fa_setup) {
+    emitForce2FASetupRequired();
+    navigate('/console/personal?setup2fa=1');
+    return;
+  }
+  navigate(defaultPath);
 }
 
 export function AdminRoute({ children }) {

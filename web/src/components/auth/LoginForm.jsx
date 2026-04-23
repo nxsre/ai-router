@@ -39,6 +39,7 @@ import {
   prepareCredentialRequestOptions,
   buildAssertionResult,
   isPasskeySupported,
+  navigateAfterLogin,
 } from '../../helpers';
 import Turnstile from 'react-turnstile';
 import {
@@ -198,8 +199,10 @@ const LoginForm = () => {
         localStorage.setItem('user', JSON.stringify(data));
         setUserData(data);
         updateAPI();
-        navigate('/');
-        showSuccess('登录成功！');
+        if (!data?.require_force_2fa_setup) {
+          showSuccess('登录成功！');
+        }
+        navigateAfterLogin(navigate, data, '/');
         setShowWeChatLoginModal(false);
       } else {
         showError(message);
@@ -247,7 +250,9 @@ const LoginForm = () => {
           userDispatch({ type: 'login', payload: data });
           setUserData(data);
           updateAPI();
-          showSuccess('登录成功！');
+          if (!data?.require_force_2fa_setup) {
+            showSuccess('登录成功！');
+          }
           if (username === 'root' && password === '123456') {
             Modal.error({
               title: '您正在使用默认密码！',
@@ -255,7 +260,7 @@ const LoginForm = () => {
               centered: true,
             });
           }
-          navigate('/console');
+          navigateAfterLogin(navigate, data);
         } else {
           showError(message);
         }
@@ -297,10 +302,12 @@ const LoginForm = () => {
       if (success) {
         userDispatch({ type: 'login', payload: data });
         localStorage.setItem('user', JSON.stringify(data));
-        showSuccess('登录成功！');
         setUserData(data);
         updateAPI();
-        navigate('/');
+        if (!data?.require_force_2fa_setup) {
+          showSuccess('登录成功！');
+        }
+        navigateAfterLogin(navigate, data, '/');
       } else {
         showError(message);
       }
@@ -455,8 +462,10 @@ const LoginForm = () => {
         userDispatch({ type: 'login', payload: finish.data });
         setUserData(finish.data);
         updateAPI();
-        showSuccess('登录成功！');
-        navigate('/console');
+        if (!finish.data?.require_force_2fa_setup) {
+          showSuccess('登录成功！');
+        }
+        navigateAfterLogin(navigate, finish.data);
       } else {
         showError(finish.message || 'Passkey 登录失败，请重试');
       }
@@ -490,8 +499,10 @@ const LoginForm = () => {
     userDispatch({ type: 'login', payload: data });
     setUserData(data);
     updateAPI();
-    showSuccess('登录成功！');
-    navigate('/console');
+    if (!data?.require_force_2fa_setup) {
+      showSuccess('登录成功！');
+    }
+    navigateAfterLogin(navigate, data);
   };
 
   // 返回登录页面

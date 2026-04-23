@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import React, { useContext, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import {
   API,
   copy,
@@ -51,6 +51,7 @@ import { useSecureVerification } from '../../hooks/common/useSecureVerification'
 const PersonalSetting = () => {
   const [userState, userDispatch] = useContext(UserContext);
   let navigate = useNavigate();
+  const location = useLocation();
   const { t } = useTranslation();
 
   const [inputs, setInputs] = useState({
@@ -165,6 +166,19 @@ const PersonalSetting = () => {
       .then(setPasskeySupported)
       .catch(() => setPasskeySupported(false));
   }, []);
+
+  useEffect(() => {
+    const q = new URLSearchParams(location.search);
+    if (q.get('setup2fa') !== '1') {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      document
+        .getElementById('two-factor-setup-anchor')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [location.search]);
 
   useEffect(() => {
     let countdownInterval = null;

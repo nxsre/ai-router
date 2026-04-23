@@ -22,6 +22,7 @@ import (
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 
 	"github.com/gin-gonic/gin"
 )
@@ -183,6 +184,13 @@ func FetchUpstreamRatios(c *gin.Context) {
 			if err != nil {
 				logger.LogWarn(c.Request.Context(), "build request failed: "+err.Error())
 				ch <- upstreamResult{Name: uniqueName, Err: err.Error()}
+				return
+			}
+
+			fetchSetting := system_setting.GetFetchSetting()
+			if err := common.ValidateURLWithFetchSetting(fullURL, fetchSetting.EnableSSRFProtection, fetchSetting.AllowPrivateIp, fetchSetting.DomainFilterMode, fetchSetting.IpFilterMode, fetchSetting.DomainList, fetchSetting.IpList, fetchSetting.AllowedPorts, fetchSetting.ApplyIPFilterForDomain); err != nil {
+				logger.LogWarn(c.Request.Context(), fmt.Sprintf("upstream ratio URL blocked (%s): %v", uniqueName, err))
+				ch <- upstreamResult{Name: uniqueName, Err: "请求地址未通过安全校验，已拒绝访问"}
 				return
 			}
 

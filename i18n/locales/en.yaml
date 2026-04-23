@@ -75,6 +75,8 @@ user.require_2fa: "Please enter two-factor authentication code"
 user.email_verification_required: "Email verification is enabled, please enter email address and verification code"
 user.verification_code_error: "Verification code is incorrect or has expired"
 user.input_invalid: "Invalid input {{.Error}}"
+user.must_enable_2fa: "Your administrator requires multi-factor authentication. Please enable two-factor authentication or register a Passkey in your profile before continuing."
+user.cannot_disable_2fa_forced: "Two-factor authentication cannot be disabled while mandatory MFA is enabled by the administrator."
 user.no_permission_same_level: "No permission to access users of same or higher level"
 user.no_permission_higher_level: "No permission to update users of same or higher permission level"
 user.cannot_create_higher_level: "Cannot create users with permission level equal to or higher than yourself"
@@ -198,6 +200,7 @@ rate_limit.reached: "You have reached the request limit: maximum {{.Max}} reques
 rate_limit.total_reached: "You have reached the total request limit: maximum {{.Max}} requests in {{.Minutes}} minutes, including failed attempts"
 
 # Setting messages
+setting.force_2fa_for_all_users: "Require all users (except root) to enable two-factor authentication or a Passkey"
 setting.invalid_type: "Invalid warning type"
 setting.webhook_empty: "Webhook URL cannot be empty"
 setting.webhook_invalid: "Invalid Webhook URL"

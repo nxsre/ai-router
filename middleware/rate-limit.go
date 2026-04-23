@@ -108,6 +108,19 @@ func CriticalRateLimit() func(c *gin.Context) {
 	return defNext
 }
 
+// LoginBruteRateLimit limits password-guessing on auth endpoints (always on, independent of CRITICAL_RATE_LIMIT_ENABLE).
+func LoginBruteRateLimit() func(c *gin.Context) {
+	inMemoryRateLimiter.Init(common.RateLimitKeyExpirationDuration)
+	if common.RedisEnabled {
+		return func(c *gin.Context) {
+			redisRateLimiter(c, 15, 300, "LGBR")
+		}
+	}
+	return func(c *gin.Context) {
+		memoryRateLimiter(c, 15, 300, "LGBR")
+	}
+}
+
 func DownloadRateLimit() func(c *gin.Context) {
 	return rateLimitFactory(common.DownloadRateLimitNum, common.DownloadRateLimitDuration, "DW")
 }

@@ -306,6 +306,17 @@ func UpdateOption(c *gin.Context) {
 			})
 			return
 		}
+	case "Force2FAForAllUsers":
+		if option.Value.(string) == "true" {
+			uid := c.GetInt("id")
+			if uid == 0 || !model.UserHasSecondFactor(uid) {
+				c.JSON(http.StatusOK, gin.H{
+					"success": false,
+					"message": "请先为您自己的账号启用两步验证或 Passkey，再开启全员强制策略，以免无法使用系统",
+				})
+				return
+			}
+		}
 	}
 	err = model.UpdateOption(option.Key, option.Value.(string))
 	if err != nil {

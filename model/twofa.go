@@ -62,6 +62,18 @@ func IsTwoFAEnabled(userId int) bool {
 	return twoFA.IsEnabled
 }
 
+// UserHasSecondFactor 是否已具备多因素：已启用 TOTP 或已绑定 Passkey。
+func UserHasSecondFactor(userId int) bool {
+	if userId == 0 {
+		return false
+	}
+	if IsTwoFAEnabled(userId) {
+		return true
+	}
+	_, err := GetPasskeyByUserID(userId)
+	return err == nil
+}
+
 // CreateTwoFA 创建2FA设置
 func (t *TwoFA) Create() error {
 	// 检查用户是否已存在2FA设置

@@ -12,6 +12,7 @@ version: '3.4' # For compatibility with older Docker versions
 
 services:
   new-api:
+    build: .
     image: docker.io/library/new-api:local
     container_name: new-api
     restart: always

@@ -51,6 +51,9 @@ var TelegramOAuthEnabled = false
 var TurnstileCheckEnabled = false
 var RegisterEnabled = true
 
+// Force2FAForAllUsers 为 true 时，除超级管理员外所有用户须启用 TOTP 2FA 或绑定 Passkey 后方可使用需鉴权的接口（含 API 令牌调用）。
+var Force2FAForAllUsers = false
+
 var EmailDomainRestrictionEnabled = false // 是否启用邮箱域名限制
 var EmailAliasRestrictionEnabled = false  // 是否启用邮箱别名限制
 var EmailDomainWhitelist = []string{

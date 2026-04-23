@@ -153,6 +153,14 @@ func authHelper(c *gin.Context, minRole int) {
 	c.Set("user_group", session.Get("group"))
 	c.Set("use_access_token", useAccessToken)
 
+	if uid, ok := sessionInt(id); ok {
+		if rval, ok2 := sessionInt(role); ok2 {
+			if !CheckForce2FAWebSession(c, uid, rval) {
+				return
+			}
+		}
+	}
+
 	c.Next()
 }
 
@@ -197,6 +205,13 @@ func TokenOrUserAuth() func(c *gin.Context) {
 		session := sessions.Default(c)
 		if id := session.Get("id"); id != nil {
 			if status, ok := session.Get("status").(int); ok && status == common.UserStatusEnabled {
+				uid, uok := sessionInt(id)
+				rval, rok := sessionInt(session.Get("role"))
+				if uok && rok {
+					if !CheckForce2FAWebSession(c, uid, rval) {
+						return
+					}
+				}
 				c.Set("id", id)
 				c.Next()
 				return
@@ -263,6 +278,10 @@ func TokenAuthReadOnly() func(c *gin.Context) {
 				"message": common.TranslateMessage(c, i18n.MsgAuthUserBanned),
 			})
 			c.Abort()
+			return
+		}
+
+		if !CheckForce2FATokenAuth(c, token.UserId) {
 			return
 		}
 
@@ -374,6 +393,10 @@ func TokenAuth() func(c *gin.Context) {
 		userEnabled := userCache.Status == common.UserStatusEnabled
 		if !userEnabled {
 			abortWithOpenAiMessage(c, http.StatusForbidden, common.TranslateMessage(c, i18n.MsgAuthUserBanned))
+			return
+		}
+
+		if !CheckForce2FATokenAuth(c, token.UserId) {
 			return
 		}
 

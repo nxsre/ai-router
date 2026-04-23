@@ -26,6 +26,7 @@ import {
   showSuccess,
   updateAPI,
   setUserData,
+  navigateAfterLogin,
 } from '../../helpers';
 import { UserContext } from '../../context/User';
 import Loading from '../common/ui/Loading';
@@ -64,8 +65,10 @@ const OAuth2Callback = (props) => {
         localStorage.setItem('user', JSON.stringify(data));
         setUserData(data);
         updateAPI();
-        showSuccess(t('登录成功！'));
-        navigate('/console/token');
+        if (!data?.require_force_2fa_setup) {
+          showSuccess(t('登录成功！'));
+        }
+        navigateAfterLogin(navigate, data, '/console/token');
       }
     } catch (error) {
       // 网络错误等可重试

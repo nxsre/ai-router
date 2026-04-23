@@ -8,6 +8,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -16,6 +17,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 )
+
+// apiErrorLooksInternal matches database/driver errors that must not be returned to clients in production.
+var apiErrorLooksInternal = regexp.MustCompile(`(?i)(sql|pq:\s|sqlstate|syntax error|near\s+"|duplicate key|violates|relation\s+"|mysql|sqlite|invalid input syntax|deadlock|foreign key)`)
 
 const KeyRequestBody = "key_request_body"
 const KeyBodyStorage = "key_body_storage"
@@ -178,10 +182,26 @@ func GetContextKeyType[T any](c *gin.Context, key constant.ContextKey) (T, bool)
 	return t, false
 }
 
+// RedactAPIErrorMessage returns err.Error() in debug mode; otherwise hides likely DB/driver details.
+func RedactAPIErrorMessage(err error) string {
+	if err == nil {
+		return ""
+	}
+	msg := err.Error()
+	if DebugEnabled {
+		return msg
+	}
+	if apiErrorLooksInternal.MatchString(msg) {
+		SysError("api error redacted from response: " + msg)
+		return "请求失败，请稍后重试"
+	}
+	return msg
+}
+
 func ApiError(c *gin.Context, err error) {
 	c.JSON(http.StatusOK, gin.H{
 		"success": false,
-		"message": err.Error(),
+		"message": RedactAPIErrorMessage(err),
 	})
 }
 

@@ -159,6 +159,14 @@ func PasskeyDelete(c *gin.Context) {
 		return
 	}
 
+	if common.Force2FAForAllUsers && !model.IsTwoFAEnabled(user.Id) {
+		c.JSON(http.StatusOK, gin.H{
+			"success": false,
+			"message": "管理员已要求全员启用多因素认证：请先启用两步验证后再解绑 Passkey",
+		})
+		return
+	}
+
 	if !requirePasskeyDeleteVerification(c, user.Id) {
 		return
 	}

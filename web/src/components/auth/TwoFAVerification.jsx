@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { API, showError, showSuccess } from '../../helpers';
+import { API, showError } from '../../helpers';
 import {
   Button,
   Card,
@@ -55,8 +55,7 @@ const TwoFAVerification = ({ onSuccess, onBack, isModal = false }) => {
       });
 
       if (res.data.success) {
-        showSuccess('登录成功');
-        // 保存用户信息到本地存储
+        // 保存用户信息到本地存储（成功提示由 onSuccess 回调统一处理，避免重复 Toast）
         localStorage.setItem('user', JSON.stringify(res.data.data));
         if (onSuccess) {
           onSuccess(res.data.data);

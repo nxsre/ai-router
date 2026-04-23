@@ -22,6 +22,7 @@ import { Layout } from '@douyinfe/semi-ui';
 import SiderBar from './SiderBar';
 import App from '../../App';
 import FooterBar from './Footer';
+import Force2FASetupOverlay from './Force2FASetupOverlay';
 import { ToastContainer } from 'react-toastify';
 import ErrorBoundary from '../common/ErrorBoundary';
 import React, { useContext, useEffect, useState } from 'react';
@@ -233,7 +234,8 @@ const PageLayout = () => {
           )}
         </Layout>
       </Layout>
-      <ToastContainer />
+      <ToastContainer style={{ zIndex: 12000 }} />
+      <Force2FASetupOverlay />
     </Layout>
   );
 };

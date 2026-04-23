@@ -84,6 +84,8 @@ const (
 	MsgUserDisabled                  = "user.disabled"
 	MsgUserSessionSaveFailed         = "user.session_save_failed"
 	MsgUserRequire2FA                = "user.require_2fa"
+	MsgUserMustEnable2FA             = "user.must_enable_2fa"
+	MsgUserCannotDisable2FAForced    = "user.cannot_disable_2fa_forced"
 	MsgUserEmailVerificationRequired = "user.email_verification_required"
 	MsgUserVerificationCodeError     = "user.verification_code_error"
 	MsgUserInputInvalid              = "user.input_invalid"

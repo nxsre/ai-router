@@ -23,6 +23,7 @@ import {
   formatMessageForAPI,
   isValidMessage,
 } from './utils';
+import { emitForce2FASetupRequired } from './force2faSetupSignal';
 import axios from 'axios';
 import { MESSAGE_ROLES } from '../constants/playground.constants';
 
@@ -78,7 +79,23 @@ function patchAPIInstance(instance) {
   };
 }
 
+function attachForce2FASetupModal(instance) {
+  instance.interceptors.response.use((response) => {
+    const data = response && response.data;
+    if (
+      data &&
+      data.success === false &&
+      data.code === 'force_2fa_required' &&
+      typeof window !== 'undefined'
+    ) {
+      emitForce2FASetupRequired();
+    }
+    return response;
+  });
+}
+
 patchAPIInstance(API);
+attachForce2FASetupModal(API);
 
 export function updateAPI() {
   API = axios.create({
@@ -92,6 +109,7 @@ export function updateAPI() {
   });
 
   patchAPIInstance(API);
+  attachForce2FASetupModal(API);
 }
 
 API.interceptors.response.use(

@@ -730,7 +730,9 @@ const AccountManagement = ({
                 </Card>
 
                 {/* 两步验证设置 */}
-                <TwoFASetting t={t} />
+                <div id='two-factor-setup-anchor'>
+                  <TwoFASetting t={t} />
+                </div>
 
                 {/* 危险区域 */}
                 <Card className='!rounded-xl w-full'>

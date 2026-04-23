@@ -70,6 +70,8 @@ user.username_or_password_error: "用户名或密码错误，或用户已被封�
 user.email_or_password_empty: "邮箱地址或密码为空！"
 user.exists: "用户名已存在，或已注销"
 user.not_exists: "用户不存在"
+user.must_enable_2fa: "管理员已启用全员多因素认证。请先在个人设置中绑定「两步验证」或 Passkey 后再使用系统。"
+user.cannot_disable_2fa_forced: "管理员已要求全员启用多因素认证，无法自行关闭两步验证"
 user.disabled: "该用户已被禁用"
 user.session_save_failed: "无法保存会话信息，请重试"
 user.require_2fa: "请输入两步验证码"
@@ -199,6 +201,7 @@ rate_limit.reached: "您已达到请求数限制：{{.Minutes}}分钟内最多�
 rate_limit.total_reached: "您已达到总请求数限制：{{.Minutes}}分钟内最多请求{{.Max}}次，包括失败次数"
 
 # Setting messages
+setting.force_2fa_for_all_users: "要求所有用户（超级管理员除外）必须启用两步验证或 Passkey"
 setting.invalid_type: "无效的预警类型"
 setting.webhook_empty: "Webhook地址不能为空"
 setting.webhook_invalid: "无效的Webhook地址"

@@ -6,6 +6,9 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// MaxPageNumber caps the page query parameter to avoid huge offsets or integer overflow in pagination math.
+const MaxPageNumber = 100000
+
 type PageInfo struct {
 	Page     int `json:"page"`      // page num 页码
 	PageSize int `json:"page_size"` // page size 页大小
@@ -48,13 +51,7 @@ func GetPageQuery(c *gin.Context) *PageInfo {
 		pageInfo.PageSize = pageSize
 	}
 	if pageInfo.Page < 1 {
-		// 兼容
-		page, _ := strconv.Atoi(c.Query("p"))
-		if page != 0 {
-			pageInfo.Page = page
-		} else {
-			pageInfo.Page = 1
-		}
+		pageInfo.Page = 1
 	}
 
 	if pageInfo.PageSize == 0 {
@@ -74,8 +71,14 @@ func GetPageQuery(c *gin.Context) *PageInfo {
 		}
 	}
 
+	if pageInfo.PageSize < 1 {
+		pageInfo.PageSize = ItemsPerPage
+	}
 	if pageInfo.PageSize > 100 {
 		pageInfo.PageSize = 100
+	}
+	if pageInfo.Page > MaxPageNumber {
+		pageInfo.Page = MaxPageNumber
 	}
 
 	return pageInfo

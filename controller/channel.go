@@ -329,6 +329,9 @@ func SearchChannels(c *gin.Context) {
 	if pageSize <= 0 {
 		pageSize = 20
 	}
+	if pageSize > 100 {
+		pageSize = 100
+	}
 
 	total := len(channelData)
 	startIdx := (page - 1) * pageSize
