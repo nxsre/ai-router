@@ -122,6 +122,10 @@ func GetStatus(c *gin.Context) {
 		"force_2fa_for_all_users":     common.Force2FAForAllUsers,
 	}
 
+	if common.LoginPasswordRSAPublicKeyPEM != "" && common.PasswordLoginEnabled {
+		data["login_password_rsa_public_key"] = common.LoginPasswordRSAPublicKeyPEM
+	}
+
 	// 根据启用状态注入可选内容
 	if cs.ApiInfoEnabled {
 		data["api_info"] = console_setting.GetApiInfo()

@@ -25,10 +25,13 @@ import (
 )
 
 type LoginRequest struct {
-	Username    string                         `json:"username"`
-	Password    string                         `json:"password"`
-	CaptchaID   string                         `json:"captcha_id"`
-	CaptchaDots []service.LoginCaptchaClickPoint `json:"captcha_dots"`
+	Username         string `json:"username"`
+	Password         string `json:"password"`
+	CaptchaID        string `json:"captcha_id"`
+	CaptchaDotsEnc   string `json:"captcha_dots_enc"`
+	LoginRequestID   string `json:"login_request_id"`
+	LoginRequestTs   int64  `json:"login_request_ts"`
+	LoginRequestSig  string `json:"login_request_sig"`
 }
 
 func Login(c *gin.Context) {
@@ -48,13 +51,37 @@ func Login(c *gin.Context) {
 		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
 		return
 	}
+	if !consumeLoginRequestProof(c, loginRequest.LoginRequestID, loginRequest.LoginRequestTs, loginRequest.LoginRequestSig) {
+		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
+		return
+	}
+	plain, err := common.DecryptLoginPasswordRSA(password)
+	if err != nil {
+		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
+		return
+	}
+	password = plain
 	var loginCaptchaRedisCleaned bool
 
 	if common.LoginMathCaptchaEnabled && !common.TurnstileCheckEnabled {
+		if loginRequest.CaptchaDotsEnc == "" {
+			common.ApiErrorI18n(c, i18n.MsgInvalidParams)
+			return
+		}
+		dotsPlain, decErr := common.DecryptLoginPasswordRSA(loginRequest.CaptchaDotsEnc)
+		if decErr != nil {
+			common.ApiErrorI18n(c, i18n.MsgInvalidParams)
+			return
+		}
+		captchaDots, decErr := parseLoginCaptchaPointsJSON([]byte(dotsPlain))
+		if decErr != nil {
+			common.ApiErrorI18n(c, i18n.MsgInvalidParams)
+			return
+		}
 		session := sessions.Default(c)
 		if common.RedisEnabled && common.RDB != nil {
 			pendingRaw := session.Get("pending_login_captcha_id")
-			if !service.ConsumeLoginClickCaptchaRedis(loginRequest.CaptchaID, asStringSession(pendingRaw), loginRequest.CaptchaDots) {
+			if !service.ConsumeLoginClickCaptchaRedis(loginRequest.CaptchaID, asStringSession(pendingRaw), captchaDots) {
 				common.ApiErrorI18n(c, i18n.MsgUserLoginCaptchaWrong)
 				return
 			}
@@ -69,7 +96,7 @@ func Login(c *gin.Context) {
 				common.ApiErrorI18n(c, i18n.MsgUserLoginCaptchaWrong)
 				return
 			}
-			if !service.ValidateLoginClickCaptcha([]byte(jsonStr), loginRequest.CaptchaDots) {
+			if !service.ValidateLoginClickCaptcha([]byte(jsonStr), captchaDots) {
 				common.ApiErrorI18n(c, i18n.MsgUserLoginCaptchaWrong)
 				return
 			}
@@ -160,6 +187,12 @@ func LoginCaptchaChallenge(c *gin.Context) {
 		common.ApiErrorI18n(c, i18n.MsgGenerateFailed)
 		return
 	}
+	proofID, proofTs, proofSig, err := prepareLoginRequestProof(c)
+	if err != nil {
+		common.SysError(fmt.Sprintf("login request proof: %v", err))
+		common.ApiErrorI18n(c, i18n.MsgGenerateFailed)
+		return
+	}
 	session := sessions.Default(c)
 	session.Delete("login_click_captcha_dots")
 	session.Delete("pending_login_captcha_id")
@@ -173,9 +206,12 @@ func LoginCaptchaChallenge(c *gin.Context) {
 		return
 	}
 	respData := gin.H{
-		"master_image": "data:image/jpeg;base64," + masterB64,
-		"thumb_image":  "data:image/png;base64," + thumbB64,
-		"dot_num":      dotNum,
+		"master_image":    "data:image/jpeg;base64," + masterB64,
+		"thumb_image":     "data:image/png;base64," + thumbB64,
+		"dot_num":         dotNum,
+		"login_request_id": proofID,
+		"login_request_ts": proofTs,
+		"login_request_sig": proofSig,
 	}
 	if captchaID != "" {
 		respData["captcha_id"] = captchaID
@@ -184,6 +220,22 @@ func LoginCaptchaChallenge(c *gin.Context) {
 		"success": true,
 		"data":    respData,
 	})
+}
+
+func parseLoginCaptchaPointsJSON(raw []byte) ([]service.LoginCaptchaClickPoint, error) {
+	var pts []service.LoginCaptchaClickPoint
+	if err := json.Unmarshal(raw, &pts); err != nil {
+		return nil, err
+	}
+	if len(pts) == 0 || len(pts) > 32 {
+		return nil, fmt.Errorf("invalid captcha dots length")
+	}
+	for _, p := range pts {
+		if p.X < 0 || p.X > 32767 || p.Y < 0 || p.Y > 32767 {
+			return nil, fmt.Errorf("invalid captcha coords")
+		}
+	}
+	return pts, nil
 }
 
 func asStringSession(v interface{}) string {

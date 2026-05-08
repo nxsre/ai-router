@@ -31,6 +31,7 @@ import { StatusContext } from '../../context/Status';
 import {
   API,
   getApiErrorUserMessage,
+  encryptLoginPasswordRSA,
   getLogo,
   showError,
   showInfo,
@@ -99,6 +100,8 @@ const LoginForm = () => {
   const [turnstileToken, setTurnstileToken] = useState('');
   const [captchaMasterSrc, setCaptchaMasterSrc] = useState('');
   const [captchaThumbSrc, setCaptchaThumbSrc] = useState('');
+  const [captchaLoading, setCaptchaLoading] = useState(false);
+  const [captchaLoadError, setCaptchaLoadError] = useState('');
   const [captchaDotNum, setCaptchaDotNum] = useState(0);
   const [captchaChallengeId, setCaptchaChallengeId] = useState('');
   const [captchaClicks, setCaptchaClicks] = useState([]);
@@ -106,6 +109,7 @@ const LoginForm = () => {
     w: 0,
     h: 0,
   });
+  const [loginRequestProof, setLoginRequestProof] = useState(null);
   const [showWeChatLoginModal, setShowWeChatLoginModal] = useState(false);
   const [showEmailLogin, setShowEmailLogin] = useState(false);
   const [wechatLoading, setWechatLoading] = useState(false);
@@ -178,6 +182,8 @@ const LoginForm = () => {
 
   const loadLoginCaptcha = useCallback(async () => {
     if (!status?.login_math_captcha) return;
+    setCaptchaLoadError('');
+    setCaptchaLoading(true);
     try {
       const res = await API.get('/api/user/login/captcha', {
         skipErrorHandler: true,
@@ -190,21 +196,85 @@ const LoginForm = () => {
         setCaptchaDotNum(Number(d.dot_num) || 0);
         setCaptchaChallengeId(d.captcha_id || '');
         setCaptchaClicks([]);
+        setCaptchaLoadError('');
+        if (
+          d.login_request_id &&
+          d.login_request_sig != null &&
+          d.login_request_ts != null
+        ) {
+          setLoginRequestProof({
+            id: d.login_request_id,
+            ts: Number(d.login_request_ts),
+            sig: d.login_request_sig,
+          });
+        } else {
+          setLoginRequestProof(null);
+        }
       } else {
         setCaptchaMasterNaturalSize({ w: 0, h: 0 });
         setCaptchaMasterSrc('');
         setCaptchaThumbSrc('');
         setCaptchaDotNum(0);
         setCaptchaChallengeId('');
+        setCaptchaClicks([]);
+        setLoginRequestProof(null);
+        const apiMsg =
+          typeof res.data?.message === 'string' && res.data.message.trim()
+            ? res.data.message.trim()
+            : '';
+        setCaptchaLoadError(
+          apiMsg || t('验证码加载失败，请稍后点击「刷新题目」重试'),
+        );
       }
-    } catch {
+    } catch (err) {
       setCaptchaMasterNaturalSize({ w: 0, h: 0 });
       setCaptchaMasterSrc('');
       setCaptchaThumbSrc('');
       setCaptchaDotNum(0);
       setCaptchaChallengeId('');
+      setCaptchaClicks([]);
+      setLoginRequestProof(null);
+      const statusCode = err?.response?.status;
+      const fromApi = getApiErrorUserMessage(err, '');
+      if (fromApi) {
+        setCaptchaLoadError(fromApi);
+      } else if (statusCode === 429) {
+        setCaptchaLoadError(
+          t('请求过于频繁，请稍后再试，或点击「刷新题目」重试'),
+        );
+      } else {
+        setCaptchaLoadError(
+          t('验证码加载失败，请稍后点击「刷新题目」重试'),
+        );
+      }
+    } finally {
+      setCaptchaLoading(false);
     }
-  }, [status?.login_math_captcha]);
+  }, [status?.login_math_captcha, t]);
+
+  const fetchLoginRequestProof = useCallback(async () => {
+    try {
+      const res = await API.get('/api/user/login/request-proof', {
+        skipErrorHandler: true,
+      });
+      const d = res.data?.data;
+      if (
+        res.data?.success &&
+        d?.login_request_id &&
+        d?.login_request_sig != null &&
+        d?.login_request_ts != null
+      ) {
+        return {
+          id: d.login_request_id,
+          ts: Number(d.login_request_ts),
+          sig: d.login_request_sig,
+        };
+      }
+    } catch {
+      // handled below
+    }
+    return null;
+  }, []);
 
   useEffect(() => {
     if (status?.login_math_captcha && !status?.turnstile_check) {
@@ -322,7 +392,17 @@ const LoginForm = () => {
       showInfo(t('请先阅读并同意用户协议和隐私政策'));
       return;
     }
-    if (status.login_math_captcha && !turnstileEnabled) {
+    if (status?.login_math_captcha && !turnstileEnabled) {
+      if (!captchaMasterSrc) {
+        if (captchaLoading) {
+          showInfo(t('加载验证码中…'));
+        } else if (captchaLoadError) {
+          showInfo(captchaLoadError);
+        } else {
+          showInfo(t('请先加载验证码，或点击「刷新题目」'));
+        }
+        return;
+      }
       if (!captchaDotNum || captchaClicks.length !== captchaDotNum) {
         showInfo(t('请按顺序完成图形验证码'));
         return;
@@ -336,12 +416,46 @@ const LoginForm = () => {
     setLoginLoading(true);
     try {
       if (username && password) {
+        let proof = loginRequestProof;
+        if (!(status?.login_math_captcha && !turnstileEnabled)) {
+          proof = await fetchLoginRequestProof();
+        }
+        if (!proof?.id || proof.sig == null || proof.ts == null) {
+          showInfo(t('登录凭证已失效，请刷新验证码或稍后重试'));
+          if (status?.login_math_captcha && !turnstileEnabled) {
+            void loadLoginCaptcha();
+          }
+          return;
+        }
+        let passwordToSend = password;
+        if (status?.login_password_rsa_public_key) {
+          try {
+            passwordToSend = encryptLoginPasswordRSA(
+              status.login_password_rsa_public_key,
+              password,
+            );
+          } catch {
+            showError(t('密码加密失败，请刷新页面后重试'));
+            return;
+          }
+        }
         const payload = {
           username,
-          password,
+          password: passwordToSend,
+          login_request_id: proof.id,
+          login_request_ts: proof.ts,
+          login_request_sig: proof.sig,
         };
         if (status.login_math_captcha && !turnstileEnabled) {
-          payload.captcha_dots = captchaClicks;
+          try {
+            payload.captcha_dots_enc = encryptLoginPasswordRSA(
+              status.login_password_rsa_public_key,
+              JSON.stringify(captchaClicks),
+            );
+          } catch {
+            showError(t('验证码坐标加密失败，请刷新后重试'));
+            return;
+          }
           if (captchaChallengeId) {
             payload.captcha_id = captchaChallengeId;
           }
@@ -959,7 +1073,17 @@ const LoginForm = () => {
                         alt=''
                         className='w-full max-h-14 object-contain border border-gray-200 rounded-md bg-white'
                       />
-                    ) : null}
+                    ) : (
+                      <div className='flex min-h-14 items-center justify-center rounded-md border border-dashed border-gray-200 bg-gray-50 px-2'>
+                        <Text size='small' className='text-gray-400'>
+                          {captchaLoading
+                            ? t('加载验证码中…')
+                            : captchaLoadError
+                              ? t('缩略图加载失败，请尝试「刷新题目」')
+                              : t('缩略图将随主图一起加载')}
+                        </Text>
+                      </div>
+                    )}
                     {captchaMasterSrc ? (
                       <div className='relative w-full overflow-hidden rounded-md border border-gray-200 bg-white'>
                         <img
@@ -992,9 +1116,21 @@ const LoginForm = () => {
                           ))}
                       </div>
                     ) : (
-                      <Text size='small' className='text-gray-400'>
-                        {t('加载验证码中…')}
-                      </Text>
+                      <div className='flex min-h-[140px] flex-col items-center justify-center gap-2 rounded-md border border-dashed border-gray-200 bg-gray-50 px-3 py-4'>
+                        {captchaLoading ? (
+                          <Text size='small' className='text-gray-500'>
+                            {t('加载验证码中…')}
+                          </Text>
+                        ) : captchaLoadError ? (
+                          <Text size='small' className='text-center text-red-600'>
+                            {captchaLoadError}
+                          </Text>
+                        ) : (
+                          <Text size='small' className='text-gray-500'>
+                            {t('点击「刷新题目」加载验证码')}
+                          </Text>
+                        )}
+                      </div>
                     )}
                     <Text size='small' className='text-gray-500'>
                       {t('已点击')} {captchaClicks.length}/{captchaDotNum || '—'}

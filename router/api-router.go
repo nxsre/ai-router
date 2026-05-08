@@ -64,7 +64,9 @@ func SetApiRouter(router *gin.Engine) {
 		userRoute := apiRouter.Group("/user")
 		{
 			userRoute.POST("/register", middleware.CriticalRateLimit(), middleware.TurnstileCheck(), controller.Register)
-			userRoute.GET("/login/captcha", middleware.CriticalRateLimit(), controller.LoginCaptchaChallenge)
+			// 仅受 apiRouter 上 GlobalAPIRateLimit 保护；不再叠加 CriticalRateLimit，避免登录页验证码易被误判限流而无法展示
+			userRoute.GET("/login/captcha", controller.LoginCaptchaChallenge)
+			userRoute.GET("/login/request-proof", controller.LoginRequestProofIssue)
 			userRoute.POST("/login", middleware.LoginBruteRateLimit(), middleware.CriticalRateLimit(), middleware.TurnstileCheck(), controller.Login)
 			userRoute.POST("/login/2fa", middleware.LoginBruteRateLimit(), middleware.CriticalRateLimit(), controller.Verify2FALogin)
 			userRoute.POST("/passkey/login/begin", middleware.LoginBruteRateLimit(), middleware.CriticalRateLimit(), middleware.TurnstileCheck(), controller.PasskeyLoginBegin)
