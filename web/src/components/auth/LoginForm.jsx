@@ -909,9 +909,11 @@ const LoginForm = () => {
               )}
               <Form
                 className='space-y-3'
-                onSubmit={(e) => {
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter' || e.repeat) return;
+                  const tag = e.target?.tagName?.toLowerCase?.();
+                  if (tag === 'textarea') return;
                   e.preventDefault();
-                  e.stopPropagation();
                   void handleSubmit(e);
                 }}
               >
@@ -1055,7 +1057,12 @@ const LoginForm = () => {
                     theme='solid'
                     className='w-full !rounded-full'
                     type='primary'
-                    htmlType='submit'
+                    htmlType='button'
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      void handleSubmit(e);
+                    }}
                     loading={loginLoading}
                     disabled={
                       (hasUserAgreement || hasPrivacyPolicy) && !agreedToTerms
