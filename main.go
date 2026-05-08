@@ -177,7 +177,7 @@ func main() {
 	server.Use(middleware.PoweredBy())
 	server.Use(middleware.I18n())
 	middleware.SetUpAccessLogger(server)
-	// Initialize session store (Redis when REDIS_CONN_STRING is set, else cookie)
+	// Initialize session store (Redis when connected; else cookie)
 	sessionStore, err := common.NewGinSessionStore()
 	if err != nil {
 		common.FatalLog("failed to initialize session store: " + err.Error())

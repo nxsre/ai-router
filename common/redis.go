@@ -7,14 +7,28 @@ import (
 	"os"
 	"reflect"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-redis/redis/v8"
 	"gorm.io/gorm"
 )
 
+// DefaultRedisConnString 未设置 REDIS_CONN_STRING 时的默认地址（本机 Redis）。
+const DefaultRedisConnString = "redis://127.0.0.1:6379/0"
+
 var RDB *redis.Client
 var RedisEnabled = true
+
+// RedisConnString 为实际用于连接 Redis 的 URL（InitRedisClient 成功后与默认或环境变量一致）。
+var RedisConnString string
+
+func effectiveRedisConnString() string {
+	if GetEnvOrDefaultBool("REDIS_DISABLED", false) {
+		return ""
+	}
+	return strings.TrimSpace(GetEnvOrDefaultString("REDIS_CONN_STRING", DefaultRedisConnString))
+}
 
 func RedisKeyCacheSeconds() int {
 	return SyncFrequency
@@ -22,17 +36,23 @@ func RedisKeyCacheSeconds() int {
 
 // InitRedisClient This function is called after init()
 func InitRedisClient() (err error) {
-	if os.Getenv("REDIS_CONN_STRING") == "" {
+	conn := effectiveRedisConnString()
+	if conn == "" {
 		RedisEnabled = false
-		SysLog("REDIS_CONN_STRING not set, Redis is not enabled")
+		RedisConnString = ""
+		SysLog("Redis is disabled (REDIS_DISABLED=true)")
 		return nil
 	}
 	if os.Getenv("SYNC_FREQUENCY") == "" {
 		SysLog("SYNC_FREQUENCY not set, use default value 60")
 		SyncFrequency = 60
 	}
+	if os.Getenv("REDIS_CONN_STRING") == "" {
+		SysLog("REDIS_CONN_STRING not set, using default " + DefaultRedisConnString)
+	}
 	SysLog("Redis is enabled")
-	opt, err := redis.ParseURL(os.Getenv("REDIS_CONN_STRING"))
+	RedisConnString = conn
+	opt, err := redis.ParseURL(conn)
 	if err != nil {
 		FatalLog("failed to parse Redis connection string: " + err.Error())
 	}
@@ -54,7 +74,7 @@ func InitRedisClient() (err error) {
 }
 
 func ParseRedisOption() *redis.Options {
-	opt, err := redis.ParseURL(os.Getenv("REDIS_CONN_STRING"))
+	opt, err := redis.ParseURL(RedisConnString)
 	if err != nil {
 		FatalLog("failed to parse Redis connection string: " + err.Error())
 	}

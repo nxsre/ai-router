@@ -2,7 +2,6 @@ package common
 
 import (
 	"crypto/sha256"
-	"os"
 	"strconv"
 
 	"github.com/gin-contrib/sessions"
@@ -21,11 +20,11 @@ func sessionStoreKeyPair() (authKey, encKey []byte) {
 // NewGinSessionStore selects Redis-backed session storage when Redis is enabled, otherwise cookie store.
 func NewGinSessionStore() (sessions.Store, error) {
 	if !RedisEnabled || RDB == nil {
-		SysLog("session store: cookie (set REDIS_CONN_STRING to use Redis)")
+		SysLog("session store: cookie (Redis unavailable; set REDIS_CONN_STRING or unset REDIS_DISABLED)")
 		store := cookie.NewStore([]byte(SessionSecret))
 		return store, nil
 	}
-	opt, err := goredis.ParseURL(os.Getenv("REDIS_CONN_STRING"))
+	opt, err := goredis.ParseURL(RedisConnString)
 	if err != nil {
 		return nil, err
 	}
