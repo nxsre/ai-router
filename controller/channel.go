@@ -1038,6 +1038,13 @@ func FetchModels(c *gin.Context) {
 
 	client := &http.Client{}
 	url := fmt.Sprintf("%s/v1/models", baseURL)
+	if err := common.RunGlobalOutboundURLCheck(url); err != nil {
+		c.JSON(http.StatusOK, gin.H{
+			"success": false,
+			"message": err.Error(),
+		})
+		return
+	}
 
 	request, err := http.NewRequest("GET", url, nil)
 	if err != nil {

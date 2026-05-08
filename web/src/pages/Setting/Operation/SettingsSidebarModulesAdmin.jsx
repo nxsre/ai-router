@@ -67,6 +67,7 @@ export default function SettingsSidebarModulesAdmin(props) {
       user: true,
       subscription: true,
       setting: true,
+      outboundUrlWhitelist: true,
     },
   });
 
@@ -128,6 +129,7 @@ export default function SettingsSidebarModulesAdmin(props) {
         user: true,
         subscription: true,
         setting: true,
+        outboundUrlWhitelist: true,
       },
     };
     setSidebarModulesAdmin(defaultModules);
@@ -197,6 +199,7 @@ export default function SettingsSidebarModulesAdmin(props) {
             user: true,
             subscription: true,
             setting: true,
+            outboundUrlWhitelist: true,
           },
         };
         setSidebarModulesAdmin(defaultModules);
@@ -275,6 +278,11 @@ export default function SettingsSidebarModulesAdmin(props) {
           key: 'setting',
           title: t('系统设置'),
           description: t('系统参数配置'),
+        },
+        {
+          key: 'outboundUrlWhitelist',
+          title: t('出站URL白名单'),
+          description: t('限制服务端可访问的域名与 IP 段'),
         },
       ],
     },

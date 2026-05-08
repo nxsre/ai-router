@@ -17,12 +17,20 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { UserContext } from '../../context/User';
 import { StatusContext } from '../../context/Status';
 import {
   API,
+  getApiErrorUserMessage,
   getLogo,
   showError,
   showInfo,
@@ -89,6 +97,14 @@ const LoginForm = () => {
   const [turnstileEnabled, setTurnstileEnabled] = useState(false);
   const [turnstileSiteKey, setTurnstileSiteKey] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
+  const [captchaMasterSrc, setCaptchaMasterSrc] = useState('');
+  const [captchaThumbSrc, setCaptchaThumbSrc] = useState('');
+  const [captchaDotNum, setCaptchaDotNum] = useState(0);
+  const [captchaClicks, setCaptchaClicks] = useState([]);
+  const [captchaMasterNaturalSize, setCaptchaMasterNaturalSize] = useState({
+    w: 0,
+    h: 0,
+  });
   const [showWeChatLoginModal, setShowWeChatLoginModal] = useState(false);
   const [showEmailLogin, setShowEmailLogin] = useState(false);
   const [wechatLoading, setWechatLoading] = useState(false);
@@ -147,13 +163,50 @@ const LoginForm = () => {
   useEffect(() => {
     if (status?.turnstile_check) {
       setTurnstileEnabled(true);
-      setTurnstileSiteKey(status.turnstile_site_key);
+      setTurnstileSiteKey(status.turnstile_site_key || '');
+    } else {
+      setTurnstileEnabled(false);
+      setTurnstileSiteKey('');
+      setTurnstileToken('');
     }
 
     // 从 status 获取用户协议和隐私政策的启用状态
     setHasUserAgreement(status?.user_agreement_enabled || false);
     setHasPrivacyPolicy(status?.privacy_policy_enabled || false);
   }, [status]);
+
+  const loadLoginCaptcha = useCallback(async () => {
+    if (!status?.login_math_captcha) return;
+    try {
+      const res = await API.get('/api/user/login/captcha', {
+        skipErrorHandler: true,
+      });
+      const d = res.data?.data;
+      if (res.data?.success && d?.master_image && d?.thumb_image) {
+        setCaptchaMasterNaturalSize({ w: 0, h: 0 });
+        setCaptchaMasterSrc(d.master_image);
+        setCaptchaThumbSrc(d.thumb_image);
+        setCaptchaDotNum(Number(d.dot_num) || 0);
+        setCaptchaClicks([]);
+      } else {
+        setCaptchaMasterNaturalSize({ w: 0, h: 0 });
+        setCaptchaMasterSrc('');
+        setCaptchaThumbSrc('');
+        setCaptchaDotNum(0);
+      }
+    } catch {
+      setCaptchaMasterNaturalSize({ w: 0, h: 0 });
+      setCaptchaMasterSrc('');
+      setCaptchaThumbSrc('');
+      setCaptchaDotNum(0);
+    }
+  }, [status?.login_math_captcha]);
+
+  useEffect(() => {
+    if (status?.login_math_captcha && !status?.turnstile_check) {
+      loadLoginCaptcha();
+    }
+  }, [status?.login_math_captcha, status?.turnstile_check, loadLoginCaptcha]);
 
   useEffect(() => {
     isPasskeySupported()
@@ -173,11 +226,46 @@ const LoginForm = () => {
     }
   }, []);
 
+  const assertTurnstileReady = () => {
+    if (!turnstileEnabled) return true;
+    if (!turnstileSiteKey || turnstileToken === '') {
+      showInfo(t('请稍后几秒重试，Turnstile 正在检查用户环境！'));
+      return false;
+    }
+    return true;
+  };
+
+  const renderTurnstileInline = () => {
+    if (!turnstileEnabled || !turnstileSiteKey) return null;
+    return (
+      <div className='flex justify-center py-2'>
+        <Turnstile
+          sitekey={turnstileSiteKey}
+          onVerify={(token) => setTurnstileToken(token)}
+        />
+      </div>
+    );
+  };
+
+  const onMasterCaptchaClick = (e) => {
+    if (!status?.login_math_captcha || turnstileEnabled) return;
+    if (!captchaDotNum || captchaClicks.length >= captchaDotNum) return;
+    const img = e.currentTarget;
+    const rect = img.getBoundingClientRect();
+    const nw = img.naturalWidth;
+    const nh = img.naturalHeight;
+    if (!nw || !nh) return;
+    const x = Math.round(((e.clientX - rect.left) / rect.width) * nw);
+    const y = Math.round(((e.clientY - rect.top) / rect.height) * nh);
+    setCaptchaClicks((prev) => [...prev, { x, y }]);
+  };
+
   const onWeChatLoginClicked = () => {
     if ((hasUserAgreement || hasPrivacyPolicy) && !agreedToTerms) {
       showInfo(t('请先阅读并同意用户协议和隐私政策'));
       return;
     }
+    if (!assertTurnstileReady()) return;
     setWechatLoading(true);
     setShowWeChatLoginModal(true);
     setWechatLoading(false);
@@ -192,6 +280,7 @@ const LoginForm = () => {
     try {
       const res = await API.get(
         `/api/oauth/wechat?code=${inputs.wechat_verification_code}`,
+        { skipErrorHandler: true },
       );
       const { success, message, data } = res.data;
       if (success) {
@@ -208,7 +297,11 @@ const LoginForm = () => {
         showError(message);
       }
     } catch (error) {
-      showError('登录失败，请重试');
+      showError(
+        new Error(
+          getApiErrorUserMessage(error, t('登录失败，请重试')),
+        ),
+      );
     } finally {
       setWechatCodeSubmitLoading(false);
     }
@@ -223,6 +316,12 @@ const LoginForm = () => {
       showInfo(t('请先阅读并同意用户协议和隐私政策'));
       return;
     }
+    if (status.login_math_captcha && !turnstileEnabled) {
+      if (!captchaDotNum || captchaClicks.length !== captchaDotNum) {
+        showInfo(t('请按顺序完成图形验证码'));
+        return;
+      }
+    }
     if (turnstileEnabled && turnstileToken === '') {
       showInfo('请稍后几秒重试，Turnstile 正在检查用户环境！');
       return;
@@ -231,12 +330,21 @@ const LoginForm = () => {
     setLoginLoading(true);
     try {
       if (username && password) {
+        const payload = {
+          username,
+          password,
+        };
+        if (status.login_math_captcha && !turnstileEnabled) {
+          payload.captcha_dots = captchaClicks;
+        }
+        const turnstileQs =
+          turnstileEnabled && turnstileToken
+            ? `?turnstile=${encodeURIComponent(turnstileToken)}`
+            : '';
         const res = await API.post(
-          `/api/user/login?turnstile=${turnstileToken}`,
-          {
-            username,
-            password,
-          },
+          `/api/user/login${turnstileQs}`,
+          payload,
+          { skipErrorHandler: true },
         );
         const { success, message, data } = res.data;
         if (success) {
@@ -263,12 +371,18 @@ const LoginForm = () => {
           navigateAfterLogin(navigate, data);
         } else {
           showError(message);
+          loadLoginCaptcha();
         }
       } else {
         showError('请输入用户名和密码！');
       }
     } catch (error) {
-      showError('登录失败，请重试');
+      showError(
+        new Error(
+          getApiErrorUserMessage(error, t('登录失败，请重试')),
+        ),
+      );
+      loadLoginCaptcha();
     } finally {
       setLoginLoading(false);
     }
@@ -280,6 +394,7 @@ const LoginForm = () => {
       showInfo(t('请先阅读并同意用户协议和隐私政策'));
       return;
     }
+    if (!assertTurnstileReady()) return;
     const fields = [
       'id',
       'first_name',
@@ -297,7 +412,10 @@ const LoginForm = () => {
       }
     });
     try {
-      const res = await API.get(`/api/oauth/telegram/login`, { params });
+      const res = await API.get(`/api/oauth/telegram/login`, {
+        params,
+        skipErrorHandler: true,
+      });
       const { success, message, data } = res.data;
       if (success) {
         userDispatch({ type: 'login', payload: data });
@@ -312,7 +430,11 @@ const LoginForm = () => {
         showError(message);
       }
     } catch (error) {
-      showError('登录失败，请重试');
+      showError(
+        new Error(
+          getApiErrorUserMessage(error, t('登录失败，请重试')),
+        ),
+      );
     }
   };
 
@@ -325,6 +447,7 @@ const LoginForm = () => {
     if (githubButtonDisabled) {
       return;
     }
+    if (!assertTurnstileReady()) return;
     setGithubLoading(true);
     setGithubButtonDisabled(true);
     setGithubButtonState('redirecting');
@@ -350,6 +473,7 @@ const LoginForm = () => {
       showInfo(t('请先阅读并同意用户协议和隐私政策'));
       return;
     }
+    if (!assertTurnstileReady()) return;
     setDiscordLoading(true);
     try {
       onDiscordOAuthClicked(status.discord_client_id, { shouldLogout: true });
@@ -365,6 +489,7 @@ const LoginForm = () => {
       showInfo(t('请先阅读并同意用户协议和隐私政策'));
       return;
     }
+    if (!assertTurnstileReady()) return;
     setOidcLoading(true);
     try {
       onOIDCClicked(
@@ -385,6 +510,7 @@ const LoginForm = () => {
       showInfo(t('请先阅读并同意用户协议和隐私政策'));
       return;
     }
+    if (!assertTurnstileReady()) return;
     setLinuxdoLoading(true);
     try {
       onLinuxDOOAuthClicked(status.linuxdo_client_id, { shouldLogout: true });
@@ -400,6 +526,7 @@ const LoginForm = () => {
       showInfo(t('请先阅读并同意用户协议和隐私政策'));
       return;
     }
+    if (!assertTurnstileReady()) return;
     setCustomOAuthLoading((prev) => ({ ...prev, [provider.slug]: true }));
     try {
       onCustomOAuthClicked(provider, { shouldLogout: true });
@@ -416,6 +543,7 @@ const LoginForm = () => {
     setEmailLoginLoading(true);
     setShowEmailLogin(true);
     setEmailLoginLoading(false);
+    loadLoginCaptcha();
   };
 
   const handlePasskeyLogin = async () => {
@@ -423,6 +551,7 @@ const LoginForm = () => {
       showInfo(t('请先阅读并同意用户协议和隐私政策'));
       return;
     }
+    if (!assertTurnstileReady()) return;
     if (!passkeySupported) {
       showInfo('当前环境无法使用 Passkey 登录');
       return;
@@ -434,7 +563,15 @@ const LoginForm = () => {
 
     setPasskeyLoading(true);
     try {
-      const beginRes = await API.post('/api/user/passkey/login/begin');
+      const tsQs =
+        turnstileEnabled && turnstileToken
+          ? `?turnstile=${encodeURIComponent(turnstileToken)}`
+          : '';
+      const beginRes = await API.post(
+        `/api/user/passkey/login/begin${tsQs}`,
+        {},
+        { skipErrorHandler: true },
+      );
       const { success, message, data } = beginRes.data;
       if (!success) {
         showError(message || '无法发起 Passkey 登录');
@@ -454,8 +591,9 @@ const LoginForm = () => {
       }
 
       const finishRes = await API.post(
-        '/api/user/passkey/login/finish',
+        `/api/user/passkey/login/finish${tsQs}`,
         payload,
+        { skipErrorHandler: true },
       );
       const finish = finishRes.data;
       if (finish.success) {
@@ -473,7 +611,11 @@ const LoginForm = () => {
       if (error?.name === 'AbortError') {
         showInfo('已取消 Passkey 登录');
       } else {
-        showError('Passkey 登录失败，请重试');
+        showError(
+          new Error(
+            getApiErrorUserMessage(error, t('Passkey 登录失败，请重试')),
+          ),
+        );
       }
     } finally {
       setPasskeyLoading(false);
@@ -529,6 +671,7 @@ const LoginForm = () => {
               </Title>
             </div>
             <div className='px-2 py-8'>
+              {renderTurnstileInline()}
               <div className='space-y-3'>
                 {status.wechat_login && (
                   <Button
@@ -775,6 +918,84 @@ const LoginForm = () => {
                   prefix={<IconLock />}
                 />
 
+                {renderTurnstileInline()}
+                {status.login_math_captcha && !turnstileEnabled && (
+                  <div className='space-y-2'>
+                    <Text size='small' className='text-gray-600'>
+                      {t(
+                        '请按缩略图从左到右的顺序，在主图上依次点击对应字符',
+                      )}
+                    </Text>
+                    <Text size='small' className='text-gray-400'>
+                      {t('点击后主图上会显示带序号的蓝色圆点')}
+                    </Text>
+                    {captchaThumbSrc ? (
+                      <img
+                        src={captchaThumbSrc}
+                        alt=''
+                        className='w-full max-h-14 object-contain border border-gray-200 rounded-md bg-white'
+                      />
+                    ) : null}
+                    {captchaMasterSrc ? (
+                      <div className='relative w-full overflow-hidden rounded-md border border-gray-200 bg-white'>
+                        <img
+                          role='presentation'
+                          src={captchaMasterSrc}
+                          alt=''
+                          className='block w-full cursor-crosshair select-none'
+                          onLoad={(ev) => {
+                            const el = ev.currentTarget;
+                            setCaptchaMasterNaturalSize({
+                              w: el.naturalWidth,
+                              h: el.naturalHeight,
+                            });
+                          }}
+                          onClick={onMasterCaptchaClick}
+                        />
+                        {captchaMasterNaturalSize.w > 0 &&
+                          captchaMasterNaturalSize.h > 0 &&
+                          captchaClicks.map((p, i) => (
+                            <span
+                              key={`${i}-${p.x}-${p.y}`}
+                              className='pointer-events-none absolute flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white bg-blue-600 text-xs font-bold text-white shadow-md ring-2 ring-blue-400/70'
+                              style={{
+                                left: `${(p.x / captchaMasterNaturalSize.w) * 100}%`,
+                                top: `${(p.y / captchaMasterNaturalSize.h) * 100}%`,
+                              }}
+                            >
+                              {i + 1}
+                            </span>
+                          ))}
+                      </div>
+                    ) : (
+                      <Text size='small' className='text-gray-400'>
+                        {t('加载验证码中…')}
+                      </Text>
+                    )}
+                    <Text size='small' className='text-gray-500'>
+                      {t('已点击')} {captchaClicks.length}/{captchaDotNum || '—'}
+                    </Text>
+                    <div className='flex gap-2 flex-wrap'>
+                      <Button
+                        theme='borderless'
+                        type='tertiary'
+                        size='small'
+                        onClick={() => setCaptchaClicks([])}
+                      >
+                        {t('清除点击')}
+                      </Button>
+                      <Button
+                        theme='borderless'
+                        type='tertiary'
+                        size='small'
+                        onClick={() => loadLoginCaptcha()}
+                      >
+                        {t('刷新题目')}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
                 {(hasUserAgreement || hasPrivacyPolicy) && (
                   <div className='pt-4'>
                     <Checkbox
@@ -975,17 +1196,6 @@ const LoginForm = () => {
           : renderOAuthOptions()}
         {renderWeChatLoginModal()}
         {render2FAModal()}
-
-        {turnstileEnabled && (
-          <div className='flex justify-center mt-6'>
-            <Turnstile
-              sitekey={turnstileSiteKey}
-              onVerify={(token) => {
-                setTurnstileToken(token);
-              }}
-            />
-          </div>
-        )}
       </div>
     </div>
   );

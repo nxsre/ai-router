@@ -178,6 +178,16 @@ var (
 	CriticalRateLimitNum            = 20
 	CriticalRateLimitDuration int64 = 20 * 60
 
+	// 登录路由请求频控（按 IP 滑动窗口，LOGIN_BRUTE_IP_WINDOW_*）；与 login_brute_protect 按登录失败次数的策略叠加
+	LoginBruteRateLimitNum            = 20
+	LoginBruteRateLimitDuration int64 = 60
+
+	// LOGIN_BRUTE_TRUST_X_FORWARDED_FOR：为 true 时，登录爆破计数用的 IP 优先取 X-Forwarded-For 最左侧一跳（仅建议在可信反向代理后开启）
+	LoginBruteTrustXForwardedFor = false
+
+	// LOGIN_MATH_CAPTCHA_ENABLED：未启用 Turnstile 时是否在登录页启用点击图形验证码（go-captcha/v2）
+	LoginMathCaptchaEnabled = true
+
 	UploadRateLimitNum            = 10
 	UploadRateLimitDuration int64 = 60
 

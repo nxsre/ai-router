@@ -26,7 +26,11 @@ func getWeChatIdByCode(code string) (string, error) {
 	if code == "" {
 		return "", errors.New("无效的参数")
 	}
-	req, err := http.NewRequest("GET", fmt.Sprintf("%s/api/wechat/user?code=%s", common.WeChatServerAddress, url.QueryEscape(code)), nil)
+	wechatURL := fmt.Sprintf("%s/api/wechat/user?code=%s", common.WeChatServerAddress, url.QueryEscape(code))
+	if err := common.RunGlobalOutboundURLCheck(wechatURL); err != nil {
+		return "", err
+	}
+	req, err := http.NewRequest("GET", wechatURL, nil)
 	if err != nil {
 		return "", err
 	}

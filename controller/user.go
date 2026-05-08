@@ -25,8 +25,9 @@ import (
 )
 
 type LoginRequest struct {
-	Username string `json:"username"`
-	Password string `json:"password"`
+	Username    string                       `json:"username"`
+	Password    string                       `json:"password"`
+	CaptchaDots []service.LoginCaptchaClickPoint `json:"captcha_dots"`
 }
 
 func Login(c *gin.Context) {
@@ -46,12 +47,35 @@ func Login(c *gin.Context) {
 		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
 		return
 	}
+	if common.LoginMathCaptchaEnabled && !common.TurnstileCheckEnabled {
+		session := sessions.Default(c)
+		rawVal := session.Get("login_click_captcha_dots")
+		session.Delete("login_click_captcha_dots")
+		_ = session.Save()
+		jsonStr, ok := rawVal.(string)
+		if !ok || jsonStr == "" {
+			common.ApiErrorI18n(c, i18n.MsgUserLoginCaptchaWrong)
+			return
+		}
+		if !service.ValidateLoginClickCaptcha([]byte(jsonStr), loginRequest.CaptchaDots) {
+			common.ApiErrorI18n(c, i18n.MsgUserLoginCaptchaWrong)
+			return
+		}
+	}
+	clientIP := common.ResolveClientIPForLoginBrute(c.GetHeader("X-Forwarded-For"), c.ClientIP())
+	if common.IsLoginBruteLocked(clientIP, username) {
+		common.ApiErrorI18n(c, i18n.MsgUserLoginTooManyAttempts)
+		return
+	}
 	user := model.User{
 		Username: username,
 		Password: password,
 	}
 	err = user.ValidateAndFill()
 	if err != nil {
+		if errors.Is(err, model.ErrInvalidCredentials) {
+			common.RecordLoginBruteFailure(clientIP, username)
+		}
 		switch {
 		case errors.Is(err, model.ErrDatabase):
 			common.SysLog(fmt.Sprintf("Login database error for user %s: %v", username, err))
@@ -63,6 +87,7 @@ func Login(c *gin.Context) {
 		}
 		return
 	}
+	common.ClearLoginBruteState(clientIP, username)
 
 	// 检查是否启用2FA
 	if model.IsTwoFAEnabled(user.Id) {
@@ -88,6 +113,41 @@ func Login(c *gin.Context) {
 	}
 
 	setupLogin(&user, c)
+}
+
+// LoginCaptchaChallenge 生成点击验证码（go-captcha/v2），校验数据写入会话；与 Turnstile 互斥
+func LoginCaptchaChallenge(c *gin.Context) {
+	if !common.PasswordLoginEnabled {
+		common.ApiErrorI18n(c, i18n.MsgUserPasswordLoginDisabled)
+		return
+	}
+	if common.TurnstileCheckEnabled || !common.LoginMathCaptchaEnabled {
+		c.JSON(http.StatusOK, gin.H{
+			"success": false,
+			"message": i18n.T(c, i18n.MsgUserLoginCaptchaDisabled),
+		})
+		return
+	}
+	masterB64, thumbB64, dotsJSON, dotNum, err := service.GenerateLoginClickCaptcha()
+	if err != nil {
+		common.SysError(fmt.Sprintf("login captcha generate: %v", err))
+		common.ApiErrorI18n(c, i18n.MsgGenerateFailed)
+		return
+	}
+	session := sessions.Default(c)
+	session.Set("login_click_captcha_dots", string(dotsJSON))
+	if err := session.Save(); err != nil {
+		common.ApiErrorI18n(c, i18n.MsgUserSessionSaveFailed)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data": gin.H{
+			"master_image": "data:image/jpeg;base64," + masterB64,
+			"thumb_image":  "data:image/png;base64," + thumbB64,
+			"dot_num":      dotNum,
+		},
+	})
 }
 
 // setup session & cookies and then return user info

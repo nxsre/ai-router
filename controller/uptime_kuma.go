@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/setting/console_setting"
 
 	"github.com/gin-gonic/gin"
@@ -36,6 +37,9 @@ type UptimeGroupResult struct {
 }
 
 func getAndDecode(ctx context.Context, client *http.Client, url string, dest interface{}) error {
+	if err := common.RunGlobalOutboundURLCheck(url); err != nil {
+		return err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err

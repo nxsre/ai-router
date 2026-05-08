@@ -21,6 +21,7 @@ import (
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relay"
+	"github.com/QuantumNous/new-api/relay/channel/aippt"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relay/helper"
@@ -56,7 +57,30 @@ func normalizeChannelTestEndpoint(channel *model.Channel, modelName, endpointTyp
 	return normalized
 }
 
+// testAipptChannel 使用官方「预置词列表」接口检测密钥与网络（不触发生成 PPT）。
+// https://open.aippt.cn/docs/zh/api/preset.html
+func testAipptChannel(channel *model.Channel) testResult {
+	app, sec, uid, err := aippt.ParseChannelKey(channel.Key)
+	if err != nil {
+		return testResult{localErr: fmt.Errorf("AiPPT 密钥: %w", err)}
+	}
+	base := channel.GetBaseURL()
+	cl := &aippt.Client{
+		BaseURL:   base,
+		AppKey:    app,
+		SecretKey: sec,
+		UID:       uid,
+	}
+	if err := cl.TestPresetList(); err != nil {
+		return testResult{localErr: err}
+	}
+	return testResult{}
+}
+
 func testChannel(channel *model.Channel, testModel string, endpointType string, isStream bool) testResult {
+	if channel != nil && channel.Type == constant.ChannelTypeAiPPT {
+		return testAipptChannel(channel)
+	}
 	tik := time.Now()
 	var unsupportedTestChannelTypes = []int{
 		constant.ChannelTypeMidjourney,

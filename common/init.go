@@ -122,6 +122,20 @@ func InitEnv() {
 	CriticalRateLimitNum = GetEnvOrDefault("CRITICAL_RATE_LIMIT", 20)
 	CriticalRateLimitDuration = int64(GetEnvOrDefault("CRITICAL_RATE_LIMIT_DURATION", 20*60))
 
+	LoginBruteRateLimitNum = GetEnvOrDefault("LOGIN_BRUTE_IP_WINDOW_MAX", 20)
+	LoginBruteRateLimitDuration = int64(GetEnvOrDefault("LOGIN_BRUTE_IP_WINDOW_SEC", 60))
+
+	LoginBruteIPFailMax = GetEnvOrDefault("LOGIN_BRUTE_IP_FAIL_MAX", 20)
+	LoginBrutePairFailMax = GetEnvOrDefault("LOGIN_BRUTE_PAIR_FAIL_MAX", 5)
+	failWinSec := int64(GetEnvOrDefault("LOGIN_BRUTE_FAIL_WINDOW_SEC", 60))
+	LoginBruteFailWindow = time.Duration(failWinSec) * time.Second
+	lockSec := int64(GetEnvOrDefault("LOGIN_BRUTE_LOCK_DURATION_SEC", int(failWinSec)))
+	LoginBruteLockDuration = time.Duration(lockSec) * time.Second
+
+	LoginBruteTrustXForwardedFor = GetEnvOrDefaultBool("LOGIN_BRUTE_TRUST_X_FORWARDED_FOR", false)
+
+	LoginMathCaptchaEnabled = GetEnvOrDefaultBool("LOGIN_MATH_CAPTCHA_ENABLED", true)
+
 	SearchRateLimitEnable = GetEnvOrDefaultBool("SEARCH_RATE_LIMIT_ENABLE", true)
 	SearchRateLimitNum = GetEnvOrDefault("SEARCH_RATE_LIMIT", 10)
 	SearchRateLimitDuration = int64(GetEnvOrDefault("SEARCH_RATE_LIMIT_DURATION", 60))

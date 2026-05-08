@@ -1,6 +1,7 @@
 package common
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"net/url"
@@ -74,6 +75,12 @@ var privateIPv6Nets = func() []net.IPNet {
 	}
 	return nets
 }()
+
+// IsProhibitedSSRFIP 判断 IP 是否属于在 SSRF 场景下应禁止连接的目标
+//（私有网段、回环、链路本地、元数据/文档地址等，与 isPrivateIP 一致，供包外如 Dial 钩子等使用）
+func IsProhibitedSSRFIP(ip net.IP) bool {
+	return isPrivateIP(ip)
+}
 
 // isPrivateIP 检查IP是否为私有/保留/特殊用途地址
 func isPrivateIP(ip net.IP) bool {
@@ -305,32 +312,65 @@ func (p *SSRFProtection) ValidateURL(urlStr string) error {
 		return fmt.Errorf("domain in blacklist: %s", host)
 	}
 
-	// 若未启用对域名应用IP过滤，则到此通过
-	if !p.ApplyIPFilterForDomain {
-		return nil
-	}
-
-	// 解析域名对应IP并检查
+	// 解析主机名对应 IP 并做校验。
+	// 当 ApplyIPFilterForDomain 为 false 时，历史实现会跳过 DNS 解析，导致
+	// localhost 等可解析为回环/内网的主机名绕过私有地址检查。此处对主机名
+	// 始终做解析，并至少实施「非 AllowPrivateIp 则禁止内网/保留 IP」。
+	// ApplyIPFilterForDomain 为 true 时，再对解析结果应用 IpList 白/黑名单。
 	ips, err := net.LookupIP(host)
 	if err != nil {
 		return fmt.Errorf("DNS resolution failed for %s: %v", host, err)
 	}
 	for _, ip := range ips {
-		if !p.IsIPAccessAllowed(ip) {
+		if p.ApplyIPFilterForDomain {
+			if !p.IsIPAccessAllowed(ip) {
+				if isPrivateIP(ip) && !p.AllowPrivateIp {
+					return fmt.Errorf("private IP address not allowed: %s resolves to %s", host, ip.String())
+				}
+				if p.IpFilterMode {
+					return fmt.Errorf("ip not in whitelist: %s resolves to %s", host, ip.String())
+				}
+				return fmt.Errorf("ip in blacklist: %s resolves to %s", host, ip.String())
+			}
+		} else {
 			if isPrivateIP(ip) && !p.AllowPrivateIp {
 				return fmt.Errorf("private IP address not allowed: %s resolves to %s", host, ip.String())
 			}
-			if p.IpFilterMode {
-				return fmt.Errorf("ip not in whitelist: %s resolves to %s", host, ip.String())
-			}
-			return fmt.Errorf("ip in blacklist: %s resolves to %s", host, ip.String())
 		}
 	}
 	return nil
 }
 
+// ValidateURLForRatioSyncFetch 专用于 /api/ratio_sync/fetch 出站请求预检：
+// - 不随「关闭全局 SSRF 防护」而跳过校验（即始终做协议与目标检查）；
+// - 始终禁止访问内网/保留/特殊目标（忽略 fetch 中的 allow_private_ip）；
+// - 仅允许 http、https 协议（见 ValidateURL）；
+// 其它（域名/端口/ IP 名单、是否对解析 IP 做名单过滤）仍与 Fetch 系统设置一致，便于在管理端用白名单收紧公网域。
+func ValidateURLForRatioSyncFetch(urlStr string, domainFilterMode bool, ipFilterMode bool, domainList, ipList, allowedPorts []string, applyIPFilterForDomain bool) error {
+	if err := runGlobalOutboundCheck(urlStr); err != nil {
+		return err
+	}
+	allowedPortInts, err := parsePortRanges(allowedPorts)
+	if err != nil {
+		return fmt.Errorf("request reject - invalid port configuration: %v", err)
+	}
+	protection := &SSRFProtection{
+		AllowPrivateIp:         false, // 本接口禁止向内网/保留网段发请求
+		DomainFilterMode:       domainFilterMode,
+		DomainList:             domainList,
+		IpFilterMode:           ipFilterMode,
+		IpList:                 ipList,
+		AllowedPorts:           allowedPortInts,
+		ApplyIPFilterForDomain: applyIPFilterForDomain,
+	}
+	return protection.ValidateURL(urlStr)
+}
+
 // ValidateURLWithFetchSetting 使用FetchSetting配置验证URL
 func ValidateURLWithFetchSetting(urlStr string, enableSSRFProtection, allowPrivateIp bool, domainFilterMode bool, ipFilterMode bool, domainList, ipList, allowedPorts []string, applyIPFilterForDomain bool) error {
+	if err := runGlobalOutboundCheck(urlStr); err != nil {
+		return err
+	}
 	// 如果SSRF防护被禁用，直接返回成功
 	if !enableSSRFProtection {
 		return nil
@@ -352,4 +392,24 @@ func ValidateURLWithFetchSetting(urlStr string, enableSSRFProtection, allowPriva
 		ApplyIPFilterForDomain: applyIPFilterForDomain,
 	}
 	return protection.ValidateURL(urlStr)
+}
+
+// RatioSyncDialContext 在 ratio_sync 拉取时于 TCP 层再次拒绝连向私网/保留 IP，并与 github.io 的 IPv4 优先行为兼容。
+func RatioSyncDialContext(d *net.Dialer) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, _, err := net.SplitHostPort(addr)
+		if err != nil {
+			host = addr
+		}
+		if ip := net.ParseIP(host); ip != nil && IsProhibitedSSRFIP(ip) {
+			return nil, fmt.Errorf("ssrf: connection to %s is not allowed (private or reserved address)", ip)
+		}
+		if strings.HasSuffix(host, "github.io") {
+			if conn, e := d.DialContext(ctx, "tcp4", addr); e == nil {
+				return conn, nil
+			}
+			return d.DialContext(ctx, "tcp6", addr)
+		}
+		return d.DialContext(ctx, network, addr)
+	}
 }

@@ -57,10 +57,11 @@ func SetApiRouter(router *gin.Engine) {
 		userRoute := apiRouter.Group("/user")
 		{
 			userRoute.POST("/register", middleware.CriticalRateLimit(), middleware.TurnstileCheck(), controller.Register)
+			userRoute.GET("/login/captcha", middleware.CriticalRateLimit(), controller.LoginCaptchaChallenge)
 			userRoute.POST("/login", middleware.LoginBruteRateLimit(), middleware.CriticalRateLimit(), middleware.TurnstileCheck(), controller.Login)
 			userRoute.POST("/login/2fa", middleware.LoginBruteRateLimit(), middleware.CriticalRateLimit(), controller.Verify2FALogin)
-			userRoute.POST("/passkey/login/begin", middleware.LoginBruteRateLimit(), middleware.CriticalRateLimit(), controller.PasskeyLoginBegin)
-			userRoute.POST("/passkey/login/finish", middleware.LoginBruteRateLimit(), middleware.CriticalRateLimit(), controller.PasskeyLoginFinish)
+			userRoute.POST("/passkey/login/begin", middleware.LoginBruteRateLimit(), middleware.CriticalRateLimit(), middleware.TurnstileCheck(), controller.PasskeyLoginBegin)
+			userRoute.POST("/passkey/login/finish", middleware.LoginBruteRateLimit(), middleware.CriticalRateLimit(), middleware.TurnstileCheck(), controller.PasskeyLoginFinish)
 			//userRoute.POST("/tokenlog", middleware.CriticalRateLimit(), controller.TokenLog)
 			userRoute.GET("/logout", controller.Logout)
 			userRoute.POST("/epay/notify", controller.EpayNotify)

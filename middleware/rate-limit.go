@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/gin-gonic/gin"
 )
 
@@ -18,7 +19,7 @@ var defNext = func(c *gin.Context) {
 	c.Next()
 }
 
-func redisRateLimiter(c *gin.Context, maxRequestNum int, duration int64, mark string) {
+func redisRateLimiter(c *gin.Context, maxRequestNum int, duration int64, mark string, loginJSON bool) {
 	ctx := context.Background()
 	rdb := common.RDB
 	key := "rateLimit:" + mark + c.ClientIP()
@@ -53,7 +54,14 @@ func redisRateLimiter(c *gin.Context, maxRequestNum int, duration int64, mark st
 		// See: https://stackoverflow.com/questions/50970900/why-is-time-since-returning-negative-durations-on-windows
 		if int64(nowTime.Sub(oldTime).Seconds()) < duration {
 			rdb.Expire(ctx, key, common.RateLimitKeyExpirationDuration)
-			c.Status(http.StatusTooManyRequests)
+			if loginJSON {
+				c.JSON(http.StatusTooManyRequests, gin.H{
+					"success": false,
+					"message": common.TranslateMessage(c, i18n.MsgUserLoginTooManyAttempts),
+				})
+			} else {
+				c.Status(http.StatusTooManyRequests)
+			}
 			c.Abort()
 			return
 		} else {
@@ -64,10 +72,17 @@ func redisRateLimiter(c *gin.Context, maxRequestNum int, duration int64, mark st
 	}
 }
 
-func memoryRateLimiter(c *gin.Context, maxRequestNum int, duration int64, mark string) {
+func memoryRateLimiter(c *gin.Context, maxRequestNum int, duration int64, mark string, loginJSON bool) {
 	key := mark + c.ClientIP()
 	if !inMemoryRateLimiter.Request(key, maxRequestNum, duration) {
-		c.Status(http.StatusTooManyRequests)
+		if loginJSON {
+			c.JSON(http.StatusTooManyRequests, gin.H{
+				"success": false,
+				"message": common.TranslateMessage(c, i18n.MsgUserLoginTooManyAttempts),
+			})
+		} else {
+			c.Status(http.StatusTooManyRequests)
+		}
 		c.Abort()
 		return
 	}
@@ -76,13 +91,13 @@ func memoryRateLimiter(c *gin.Context, maxRequestNum int, duration int64, mark s
 func rateLimitFactory(maxRequestNum int, duration int64, mark string) func(c *gin.Context) {
 	if common.RedisEnabled {
 		return func(c *gin.Context) {
-			redisRateLimiter(c, maxRequestNum, duration, mark)
+			redisRateLimiter(c, maxRequestNum, duration, mark, false)
 		}
 	} else {
 		// It's safe to call multi times.
 		inMemoryRateLimiter.Init(common.RateLimitKeyExpirationDuration)
 		return func(c *gin.Context) {
-			memoryRateLimiter(c, maxRequestNum, duration, mark)
+			memoryRateLimiter(c, maxRequestNum, duration, mark, false)
 		}
 	}
 }
@@ -108,16 +123,17 @@ func CriticalRateLimit() func(c *gin.Context) {
 	return defNext
 }
 
-// LoginBruteRateLimit limits password-guessing on auth endpoints (always on, independent of CRITICAL_RATE_LIMIT_ENABLE).
+// LoginBruteRateLimit limits login-related POST frequency per IP (always on).
+// 默认 20 次 / 60 秒 / IP（LOGIN_BRUTE_IP_WINDOW_MAX、LOGIN_BRUTE_IP_WINDOW_SEC）；与 login_brute_protect 按失败次数（IP 与 IP+用户名）的策略叠加。
 func LoginBruteRateLimit() func(c *gin.Context) {
 	inMemoryRateLimiter.Init(common.RateLimitKeyExpirationDuration)
 	if common.RedisEnabled {
 		return func(c *gin.Context) {
-			redisRateLimiter(c, 15, 300, "LGBR")
+			redisRateLimiter(c, common.LoginBruteRateLimitNum, common.LoginBruteRateLimitDuration, "LGBR", true)
 		}
 	}
 	return func(c *gin.Context) {
-		memoryRateLimiter(c, 15, 300, "LGBR")
+		memoryRateLimiter(c, common.LoginBruteRateLimitNum, common.LoginBruteRateLimitDuration, "LGBR", true)
 	}
 }
 

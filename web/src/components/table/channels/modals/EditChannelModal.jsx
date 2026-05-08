@@ -155,6 +155,8 @@ function type2secretPrompt(type) {
       return '按照如下格式输入: AccessKey|SecretAccessKey';
     case 57:
       return '请输入 JSON 格式的 OAuth 凭据（必须包含 access_token 和 account_id）';
+    case 58:
+      return '请使用 API_KEY 与 API_SECRET 两个独立输入框录入';
     default:
       return '请输入渠道对应的鉴权密钥';
   }
@@ -215,6 +217,8 @@ const EditChannelModal = (props) => {
     upstream_model_update_last_check_time: 0,
     upstream_model_update_last_detected_models: [],
     upstream_model_update_ignored_models: '',
+    aippt_api_key: '',
+    aippt_api_secret: '',
   };
   const [batch, setBatch] = useState(false);
   const [multiToSingle, setMultiToSingle] = useState(false);
@@ -957,6 +961,19 @@ const EditChannelModal = (props) => {
       }
 
       initialBaseUrlRef.current = data.base_url || '';
+      data.aippt_api_key = '';
+      data.aippt_api_secret = '';
+      if (data.type === 58 && data.key) {
+        try {
+          const pk = JSON.parse(data.key);
+          if (pk && typeof pk === 'object' && !Array.isArray(pk)) {
+            data.aippt_api_key = pk.api_key || pk.app_key || '';
+            data.aippt_api_secret = pk.api_secret || pk.secret_key || '';
+          }
+        } catch (e) {
+          // 兼容单字符串密钥等非 JSON
+        }
+      }
       setInputs(data);
       if (formApiRef.current) {
         formApiRef.current.setValues(data);
@@ -1567,6 +1584,31 @@ const EditChannelModal = (props) => {
           return;
         }
       }
+    }
+
+    if (localInputs.type === 58) {
+      if (batch) {
+        showInfo(t('AiPPT 渠道不支持批量创建'));
+        return;
+      }
+      const ak = (localInputs.aippt_api_key || '').trim();
+      const sk = (localInputs.aippt_api_secret || '').trim();
+      if (isEdit) {
+        if (ak && sk) {
+          localInputs.key = JSON.stringify({ api_key: ak, api_secret: sk });
+        } else if (ak || sk) {
+          showInfo(t('更新密钥时请同时填写 API_KEY 和 API_SECRET'));
+          return;
+        }
+      } else {
+        if (!ak || !sk) {
+          showInfo(t('请填写 API_KEY 和 API_SECRET'));
+          return;
+        }
+        localInputs.key = JSON.stringify({ api_key: ak, api_secret: sk });
+      }
+      delete localInputs.aippt_api_key;
+      delete localInputs.aippt_api_secret;
     }
 
     if (localInputs.type === 41) {
@@ -3033,6 +3075,57 @@ const EditChannelModal = (props) => {
                                 extraText={batchExtra}
                               />
                             )}
+                          </>
+                        ) : inputs.type === 58 ? (
+                          <>
+                            <Form.Input
+                              field='aippt_api_key'
+                              label='API_KEY'
+                              placeholder={t('AiPPT 开放平台 App Key（即 AIPPT_APP_KEY）')}
+                              rules={
+                                isEdit
+                                  ? []
+                                  : [
+                                      {
+                                        required: true,
+                                        message: t('请填写 API_KEY'),
+                                      },
+                                    ]
+                              }
+                              autoComplete='new-password'
+                              onChange={(value) =>
+                                handleInputChange('aippt_api_key', value)
+                              }
+                              extraText={
+                                isEdit ? (
+                                  <Text type='tertiary' size='small'>
+                                    {t('留空则保留已保存的密钥；修改时需同时填写 API_KEY 与 API_SECRET')}
+                                  </Text>
+                                ) : null
+                              }
+                              showClear
+                            />
+                            <Form.Input
+                              field='aippt_api_secret'
+                              label='API_SECRET'
+                              type='password'
+                              placeholder={t('AiPPT 开放平台 Secret Key（即 AIPPT_SECRET_KEY）')}
+                              rules={
+                                isEdit
+                                  ? []
+                                  : [
+                                      {
+                                        required: true,
+                                        message: t('请填写 API_SECRET'),
+                                      },
+                                    ]
+                              }
+                              autoComplete='new-password'
+                              onChange={(value) =>
+                                handleInputChange('aippt_api_secret', value)
+                              }
+                              showClear
+                            />
                           </>
                         ) : (
                           <Form.Input

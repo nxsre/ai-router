@@ -19,7 +19,39 @@ var (
 	httpClient      *http.Client
 	proxyClientLock sync.Mutex
 	proxyClients    = make(map[string]*http.Client)
+	defaultNetDialer = &net.Dialer{
+		Timeout:   30 * time.Second,
+		KeepAlive: 30 * time.Second,
+	}
 )
+
+// outboundCheckTransport 在每次代发出站 HTTP 时执行全局白名单；嵌入 *http.Transport 以保留 CloseIdleConnections 等能力。
+type outboundCheckTransport struct {
+	*http.Transport
+}
+
+func (o *outboundCheckTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req != nil && req.URL != nil {
+		if err := common.RunGlobalOutboundURLCheck(req.URL.String()); err != nil {
+			return nil, err
+		}
+	}
+	return o.Transport.RoundTrip(req)
+}
+
+// safeDialContext 在建立 TCP 时再次根据目的 IP 拦截内网/保留地址，防止
+// 校验与连接之间的 DNS/解析不一致，并覆盖未显式调用 ValidateURL 的调用路径。
+func safeDialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	if host, _, err := net.SplitHostPort(addr); err == nil {
+		if ip := net.ParseIP(host); ip != nil {
+			fetch := system_setting.GetFetchSetting()
+			if fetch.EnableSSRFProtection && !fetch.AllowPrivateIp && common.IsProhibitedSSRFIP(ip) {
+				return nil, fmt.Errorf("ssrf: connection to %s blocked", ip)
+			}
+		}
+	}
+	return defaultNetDialer.DialContext(ctx, network, addr)
+}
 
 func checkRedirect(req *http.Request, via []*http.Request) error {
 	fetchSetting := system_setting.GetFetchSetting()
@@ -34,15 +66,17 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 }
 
 func InitHttpClient() {
-	transport := &http.Transport{
+	base := &http.Transport{
 		MaxIdleConns:        common.RelayMaxIdleConns,
 		MaxIdleConnsPerHost: common.RelayMaxIdleConnsPerHost,
 		ForceAttemptHTTP2:   true,
 		Proxy:               http.ProxyFromEnvironment, // Support HTTP_PROXY, HTTPS_PROXY, NO_PROXY env vars
+		DialContext:         safeDialContext,
 	}
 	if common.TLSInsecureSkipVerify {
-		transport.TLSClientConfig = common.InsecureTLSConfig
+		base.TLSClientConfig = common.InsecureTLSConfig
 	}
+	transport := &outboundCheckTransport{Transport: base}
 
 	if common.RelayTimeout == 0 {
 		httpClient = &http.Client{
@@ -75,8 +109,15 @@ func ResetProxyClientCache() {
 	proxyClientLock.Lock()
 	defer proxyClientLock.Unlock()
 	for _, client := range proxyClients {
-		if transport, ok := client.Transport.(*http.Transport); ok && transport != nil {
-			transport.CloseIdleConnections()
+		switch t := client.Transport.(type) {
+		case *outboundCheckTransport:
+			if t != nil && t.Transport != nil {
+				t.Transport.CloseIdleConnections()
+			}
+		case *http.Transport:
+			if t != nil {
+				t.CloseIdleConnections()
+			}
 		}
 	}
 	proxyClients = make(map[string]*http.Client)
@@ -105,15 +146,17 @@ func NewProxyHttpClient(proxyURL string) (*http.Client, error) {
 
 	switch parsedURL.Scheme {
 	case "http", "https":
-		transport := &http.Transport{
+		base := &http.Transport{
 			MaxIdleConns:        common.RelayMaxIdleConns,
 			MaxIdleConnsPerHost: common.RelayMaxIdleConnsPerHost,
 			ForceAttemptHTTP2:   true,
 			Proxy:               http.ProxyURL(parsedURL),
+			DialContext:         safeDialContext,
 		}
 		if common.TLSInsecureSkipVerify {
-			transport.TLSClientConfig = common.InsecureTLSConfig
+			base.TLSClientConfig = common.InsecureTLSConfig
 		}
+		transport := &outboundCheckTransport{Transport: base}
 		client := &http.Client{
 			Transport:     transport,
 			CheckRedirect: checkRedirect,
@@ -144,7 +187,7 @@ func NewProxyHttpClient(proxyURL string) (*http.Client, error) {
 			return nil, err
 		}
 
-		transport := &http.Transport{
+		base := &http.Transport{
 			MaxIdleConns:        common.RelayMaxIdleConns,
 			MaxIdleConnsPerHost: common.RelayMaxIdleConnsPerHost,
 			ForceAttemptHTTP2:   true,
@@ -153,8 +196,9 @@ func NewProxyHttpClient(proxyURL string) (*http.Client, error) {
 			},
 		}
 		if common.TLSInsecureSkipVerify {
-			transport.TLSClientConfig = common.InsecureTLSConfig
+			base.TLSClientConfig = common.InsecureTLSConfig
 		}
+		transport := &outboundCheckTransport{Transport: base}
 
 		client := &http.Client{Transport: transport, CheckRedirect: checkRedirect}
 		client.Timeout = time.Duration(common.RelayTimeout) * time.Second

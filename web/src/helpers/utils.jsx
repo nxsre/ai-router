@@ -102,6 +102,20 @@ let showSuccessOptions = { autoClose: toastConstants.SUCCESS_TIMEOUT };
 let showInfoOptions = { autoClose: toastConstants.INFO_TIMEOUT };
 let showNoticeOptions = { autoClose: false };
 
+/**
+ * 从 axios 或 fetch 类错误中取出服务端 JSON 的 message，供在 skipErrorHandler 时独立提示。
+ */
+export function getApiErrorUserMessage(error, fallback) {
+  const msg = error?.response?.data?.message;
+  if (typeof msg === 'string' && msg.trim()) {
+    return msg.trim();
+  }
+  if (typeof error?.message === 'string' && error.message.trim()) {
+    return error.message.trim();
+  }
+  return fallback;
+}
+
 const isMobileScreen = window.matchMedia(
   `(max-width: ${MOBILE_BREAKPOINT - 1}px)`,
 ).matches;
@@ -130,9 +144,15 @@ export function showError(error) {
           // toast.error('错误：未登录或登录已过期，请重新登录！', showErrorOptions);
           window.location.href = '/login?expired=true';
           break;
-        case 429:
-          Toast.error('错误：请求次数过多，请稍后再试！');
+        case 429: {
+          const fromApi = error.response?.data?.message;
+          const text =
+            typeof fromApi === 'string' && fromApi.trim()
+              ? fromApi.trim()
+              : '请求次数过多，请稍后再试！';
+          Toast.error('错误：' + text);
           break;
+        }
         case 500:
           Toast.error('错误：服务器内部错误，请联系管理员！');
           break;

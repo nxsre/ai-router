@@ -21,6 +21,7 @@ import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   API,
+  getApiErrorUserMessage,
   getLogo,
   showError,
   showInfo,
@@ -191,6 +192,7 @@ const RegisterForm = () => {
     try {
       const res = await API.get(
         `/api/oauth/wechat?code=${inputs.wechat_verification_code}`,
+        { skipErrorHandler: true },
       );
       const { success, message, data } = res.data;
       if (success) {
@@ -205,7 +207,11 @@ const RegisterForm = () => {
         showError(message);
       }
     } catch (error) {
-      showError('登录失败，请重试');
+      showError(
+        new Error(
+          getApiErrorUserMessage(error, t('登录失败，请重试')),
+        ),
+      );
     } finally {
       setWechatCodeSubmitLoading(false);
     }
@@ -238,6 +244,7 @@ const RegisterForm = () => {
         const res = await API.post(
           `/api/user/register?turnstile=${turnstileToken}`,
           inputs,
+          { skipErrorHandler: true },
         );
         const { success, message } = res.data;
         if (success) {
@@ -247,7 +254,11 @@ const RegisterForm = () => {
           showError(message);
         }
       } catch (error) {
-        showError('注册失败，请重试');
+        showError(
+          new Error(
+            getApiErrorUserMessage(error, t('注册失败，请重试')),
+          ),
+        );
       } finally {
         setRegisterLoading(false);
       }
@@ -264,6 +275,7 @@ const RegisterForm = () => {
     try {
       const res = await API.get(
         `/api/verification?email=${encodeURIComponent(inputs.email)}&turnstile=${turnstileToken}`,
+        { skipErrorHandler: true },
       );
       const { success, message } = res.data;
       if (success) {
@@ -273,7 +285,11 @@ const RegisterForm = () => {
         showError(message);
       }
     } catch (error) {
-      showError('发送验证码失败，请重试');
+      showError(
+        new Error(
+          getApiErrorUserMessage(error, t('发送验证码失败，请重试')),
+        ),
+      );
     } finally {
       setVerificationCodeLoading(false);
     }
@@ -374,7 +390,10 @@ const RegisterForm = () => {
       }
     });
     try {
-      const res = await API.get(`/api/oauth/telegram/login`, { params });
+      const res = await API.get(`/api/oauth/telegram/login`, {
+        params,
+        skipErrorHandler: true,
+      });
       const { success, message, data } = res.data;
       if (success) {
         userDispatch({ type: 'login', payload: data });
@@ -387,7 +406,11 @@ const RegisterForm = () => {
         showError(message);
       }
     } catch (error) {
-      showError('登录失败，请重试');
+      showError(
+        new Error(
+          getApiErrorUserMessage(error, t('登录失败，请重试')),
+        ),
+      );
     }
   };
 
