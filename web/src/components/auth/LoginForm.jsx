@@ -316,6 +316,8 @@ const LoginForm = () => {
   }
 
   async function handleSubmit(e) {
+    e?.preventDefault?.();
+    e?.stopPropagation?.();
     if ((hasUserAgreement || hasPrivacyPolicy) && !agreedToTerms) {
       showInfo(t('请先阅读并同意用户协议和隐私政策'));
       return;
@@ -905,7 +907,14 @@ const LoginForm = () => {
                   <span className='ml-3'>{t('使用 Passkey 登录')}</span>
                 </Button>
               )}
-              <Form className='space-y-3'>
+              <Form
+                className='space-y-3'
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  void handleSubmit(e);
+                }}
+              >
                 <Form.Input
                   field='username'
                   label={t('用户名或邮箱')}
@@ -1047,7 +1056,6 @@ const LoginForm = () => {
                     className='w-full !rounded-full'
                     type='primary'
                     htmlType='submit'
-                    onClick={handleSubmit}
                     loading={loginLoading}
                     disabled={
                       (hasUserAgreement || hasPrivacyPolicy) && !agreedToTerms
