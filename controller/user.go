@@ -193,6 +193,7 @@ func asStringSession(v interface{}) string {
 
 // setup session & cookies and then return user info
 func setupLogin(user *model.User, c *gin.Context) {
+	model.UpdateUserLastLoginAt(user.Id)
 	session := sessions.Default(c)
 	// 防止会话固定：登录成功后使用全新会话状态
 	session.Clear()
