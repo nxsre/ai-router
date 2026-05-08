@@ -656,10 +656,16 @@ const LoginForm = () => {
     navigateAfterLogin(navigate, data);
   };
 
-  // 返回登录页面
+  // 返回登录页面：勿清空用户名/密码，否则与 Semi Form 内部展示不同步，会本地误判为空且不发起请求
   const handleBackToLogin = () => {
     setShowTwoFA(false);
-    setInputs({ username: '', password: '', wechat_verification_code: '' });
+    setInputs((prev) => ({
+      ...prev,
+      wechat_verification_code: '',
+    }));
+    if (status?.login_math_captcha && !turnstileEnabled) {
+      void loadLoginCaptcha();
+    }
   };
 
   const renderOAuthOptions = () => {
