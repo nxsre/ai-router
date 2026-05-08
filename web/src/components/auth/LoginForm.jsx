@@ -100,6 +100,7 @@ const LoginForm = () => {
   const [captchaMasterSrc, setCaptchaMasterSrc] = useState('');
   const [captchaThumbSrc, setCaptchaThumbSrc] = useState('');
   const [captchaDotNum, setCaptchaDotNum] = useState(0);
+  const [captchaChallengeId, setCaptchaChallengeId] = useState('');
   const [captchaClicks, setCaptchaClicks] = useState([]);
   const [captchaMasterNaturalSize, setCaptchaMasterNaturalSize] = useState({
     w: 0,
@@ -187,18 +188,21 @@ const LoginForm = () => {
         setCaptchaMasterSrc(d.master_image);
         setCaptchaThumbSrc(d.thumb_image);
         setCaptchaDotNum(Number(d.dot_num) || 0);
+        setCaptchaChallengeId(d.captcha_id || '');
         setCaptchaClicks([]);
       } else {
         setCaptchaMasterNaturalSize({ w: 0, h: 0 });
         setCaptchaMasterSrc('');
         setCaptchaThumbSrc('');
         setCaptchaDotNum(0);
+        setCaptchaChallengeId('');
       }
     } catch {
       setCaptchaMasterNaturalSize({ w: 0, h: 0 });
       setCaptchaMasterSrc('');
       setCaptchaThumbSrc('');
       setCaptchaDotNum(0);
+      setCaptchaChallengeId('');
     }
   }, [status?.login_math_captcha]);
 
@@ -336,6 +340,9 @@ const LoginForm = () => {
         };
         if (status.login_math_captcha && !turnstileEnabled) {
           payload.captcha_dots = captchaClicks;
+          if (captchaChallengeId) {
+            payload.captcha_id = captchaChallengeId;
+          }
         }
         const turnstileQs =
           turnstileEnabled && turnstileToken

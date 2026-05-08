@@ -25,8 +25,9 @@ import (
 )
 
 type LoginRequest struct {
-	Username    string                       `json:"username"`
-	Password    string                       `json:"password"`
+	Username    string                         `json:"username"`
+	Password    string                         `json:"password"`
+	CaptchaID   string                         `json:"captcha_id"`
 	CaptchaDots []service.LoginCaptchaClickPoint `json:"captcha_dots"`
 }
 
@@ -49,17 +50,30 @@ func Login(c *gin.Context) {
 	}
 	if common.LoginMathCaptchaEnabled && !common.TurnstileCheckEnabled {
 		session := sessions.Default(c)
-		rawVal := session.Get("login_click_captcha_dots")
-		session.Delete("login_click_captcha_dots")
-		_ = session.Save()
-		jsonStr, ok := rawVal.(string)
-		if !ok || jsonStr == "" {
-			common.ApiErrorI18n(c, i18n.MsgUserLoginCaptchaWrong)
-			return
-		}
-		if !service.ValidateLoginClickCaptcha([]byte(jsonStr), loginRequest.CaptchaDots) {
-			common.ApiErrorI18n(c, i18n.MsgUserLoginCaptchaWrong)
-			return
+		if common.RedisEnabled && common.RDB != nil {
+			pendingRaw := session.Get("pending_login_captcha_id")
+			if !service.ConsumeLoginClickCaptchaRedis(loginRequest.CaptchaID, asStringSession(pendingRaw), loginRequest.CaptchaDots) {
+				common.ApiErrorI18n(c, i18n.MsgUserLoginCaptchaWrong)
+				return
+			}
+			session.Delete("pending_login_captcha_id")
+			if err := session.Save(); err != nil {
+				common.ApiErrorI18n(c, i18n.MsgUserSessionSaveFailed)
+				return
+			}
+		} else {
+			rawVal := session.Get("login_click_captcha_dots")
+			session.Delete("login_click_captcha_dots")
+			_ = session.Save()
+			jsonStr, ok := rawVal.(string)
+			if !ok || jsonStr == "" {
+				common.ApiErrorI18n(c, i18n.MsgUserLoginCaptchaWrong)
+				return
+			}
+			if !service.ValidateLoginClickCaptcha([]byte(jsonStr), loginRequest.CaptchaDots) {
+				common.ApiErrorI18n(c, i18n.MsgUserLoginCaptchaWrong)
+				return
+			}
 		}
 	}
 	clientIP := common.ResolveClientIPForLoginBrute(c.GetHeader("X-Forwarded-For"), c.ClientIP())
@@ -128,26 +142,41 @@ func LoginCaptchaChallenge(c *gin.Context) {
 		})
 		return
 	}
-	masterB64, thumbB64, dotsJSON, dotNum, err := service.GenerateLoginClickCaptcha()
+	masterB64, thumbB64, dotNum, captchaID, legacyDots, err := service.GenerateLoginClickCaptcha()
 	if err != nil {
 		common.SysError(fmt.Sprintf("login captcha generate: %v", err))
 		common.ApiErrorI18n(c, i18n.MsgGenerateFailed)
 		return
 	}
 	session := sessions.Default(c)
-	session.Set("login_click_captcha_dots", string(dotsJSON))
+	session.Delete("login_click_captcha_dots")
+	session.Delete("pending_login_captcha_id")
+	if captchaID != "" {
+		session.Set("pending_login_captcha_id", captchaID)
+	} else {
+		session.Set("login_click_captcha_dots", string(legacyDots))
+	}
 	if err := session.Save(); err != nil {
 		common.ApiErrorI18n(c, i18n.MsgUserSessionSaveFailed)
 		return
 	}
+	respData := gin.H{
+		"master_image": "data:image/jpeg;base64," + masterB64,
+		"thumb_image":  "data:image/png;base64," + thumbB64,
+		"dot_num":      dotNum,
+	}
+	if captchaID != "" {
+		respData["captcha_id"] = captchaID
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"data": gin.H{
-			"master_image": "data:image/jpeg;base64," + masterB64,
-			"thumb_image":  "data:image/png;base64," + thumbB64,
-			"dot_num":      dotNum,
-		},
+		"data":    respData,
 	})
+}
+
+func asStringSession(v interface{}) string {
+	s, _ := v.(string)
+	return s
 }
 
 // setup session & cookies and then return user info
