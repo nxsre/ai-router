@@ -48,6 +48,8 @@ func Login(c *gin.Context) {
 		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
 		return
 	}
+	var loginCaptchaRedisCleaned bool
+
 	if common.LoginMathCaptchaEnabled && !common.TurnstileCheckEnabled {
 		session := sessions.Default(c)
 		if common.RedisEnabled && common.RDB != nil {
@@ -57,10 +59,7 @@ func Login(c *gin.Context) {
 				return
 			}
 			session.Delete("pending_login_captcha_id")
-			if err := session.Save(); err != nil {
-				common.ApiErrorI18n(c, i18n.MsgUserSessionSaveFailed)
-				return
-			}
+			loginCaptchaRedisCleaned = true
 		} else {
 			rawVal := session.Get("login_click_captcha_dots")
 			session.Delete("login_click_captcha_dots")
@@ -76,8 +75,15 @@ func Login(c *gin.Context) {
 			}
 		}
 	}
+
 	clientIP := common.ResolveClientIPForLoginBrute(c.GetHeader("X-Forwarded-For"), c.ClientIP())
 	if common.IsLoginBruteLocked(clientIP, username) {
+		if loginCaptchaRedisCleaned {
+			if err := sessions.Default(c).Save(); err != nil {
+				common.ApiErrorI18n(c, i18n.MsgUserSessionSaveFailed)
+				return
+			}
+		}
 		common.ApiErrorI18n(c, i18n.MsgUserLoginTooManyAttempts)
 		return
 	}
@@ -87,6 +93,12 @@ func Login(c *gin.Context) {
 	}
 	err = user.ValidateAndFill()
 	if err != nil {
+		if loginCaptchaRedisCleaned {
+			if err := sessions.Default(c).Save(); err != nil {
+				common.ApiErrorI18n(c, i18n.MsgUserSessionSaveFailed)
+				return
+			}
+		}
 		if errors.Is(err, model.ErrInvalidCredentials) {
 			common.RecordLoginBruteFailure(clientIP, username)
 		}
