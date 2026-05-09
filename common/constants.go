@@ -99,6 +99,15 @@ var LogConsumeEnabled = true
 var TLSInsecureSkipVerify bool
 var InsecureTLSConfig = &tls.Config{InsecureSkipVerify: true}
 
+// TLSCertFile / TLSKeyFile：进程内 HTTPS（ListenAndServeTLS），二者须同时配置。
+var TLSCertFile string
+var TLSKeyFile string
+// HTTPSOnly：嵌入式 TLS 启用时默认 true，仅监听 HTTPS（环境变量 PORT）。
+// 为 false 时同时监听明文 HTTP（PORT）与 HTTPS（HTTPS_PORT，默认 3443）。
+var HTTPSOnly bool
+// TLSDualHTTPSPort：HTTPS_ONLY=false 时的 HTTPS 监听端口。
+var TLSDualHTTPSPort string
+
 var SMTPServer = ""
 var SMTPPort = 587
 var SMTPSSLEnabled = false

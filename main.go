@@ -189,11 +189,12 @@ func main() {
 	if err != nil {
 		common.FatalLog("failed to initialize session store: " + err.Error())
 	}
+	sessionSecure := common.TLSCertFile != "" && common.HTTPSOnly
 	sessionStore.Options(sessions.Options{
 		Path:     "/",
 		MaxAge:   2592000, // 30 days
 		HttpOnly: true,
-		Secure:   false,
+		Secure:   sessionSecure,
 		SameSite: http.SameSiteStrictMode,
 	})
 	server.Use(sessions.Sessions("session", sessionStore))
@@ -213,12 +214,37 @@ func main() {
 		port = strconv.Itoa(*common.Port)
 	}
 
-	// Log startup success message
-	common.LogStartupSuccess(startTime, port)
-
-	err = server.Run(":" + port)
-	if err != nil {
-		common.FatalLog("failed to start HTTP server: " + err.Error())
+	switch {
+	case common.TLSCertFile != "" && common.HTTPSOnly:
+		common.LogStartupSuccess(startTime, []common.StartupListener{{Scheme: "https", Port: port}})
+		err = server.RunTLS(":"+port, common.TLSCertFile, common.TLSKeyFile)
+		if err != nil {
+			common.FatalLog("failed to start HTTPS server: " + err.Error())
+		}
+	case common.TLSCertFile != "" && !common.HTTPSOnly:
+		httpsPort := common.TLSDualHTTPSPort
+		if httpsPort == port {
+			common.FatalLog("HTTP and HTTPS cannot share the same PORT; set HTTPS_PORT to a different port")
+		}
+		common.LogStartupSuccess(startTime, []common.StartupListener{
+			{Scheme: "http", Port: port},
+			{Scheme: "https", Port: httpsPort},
+		})
+		go func() {
+			if e := server.RunTLS(":"+httpsPort, common.TLSCertFile, common.TLSKeyFile); e != nil {
+				common.FatalLog("failed to start HTTPS server: " + e.Error())
+			}
+		}()
+		err = server.Run(":" + port)
+		if err != nil {
+			common.FatalLog("failed to start HTTP server: " + err.Error())
+		}
+	default:
+		common.LogStartupSuccess(startTime, []common.StartupListener{{Scheme: "http", Port: port}})
+		err = server.Run(":" + port)
+		if err != nil {
+			common.FatalLog("failed to start HTTP server: " + err.Error())
+		}
 	}
 }
 

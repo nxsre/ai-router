@@ -84,6 +84,7 @@ func InitEnv() {
 	IsMasterNode = os.Getenv("NODE_TYPE") != "slave"
 	NodeName = os.Getenv("NODE_NAME")
 	TLSInsecureSkipVerify = GetEnvOrDefaultBool("TLS_INSECURE_SKIP_VERIFY", false)
+	initEmbeddedTLSFromEnv()
 	if TLSInsecureSkipVerify {
 		if tr, ok := http.DefaultTransport.(*http.Transport); ok && tr != nil {
 			if tr.TLSClientConfig != nil {
@@ -140,6 +141,45 @@ func InitEnv() {
 	SearchRateLimitNum = GetEnvOrDefault("SEARCH_RATE_LIMIT", 10)
 	SearchRateLimitDuration = int64(GetEnvOrDefault("SEARCH_RATE_LIMIT_DURATION", 60))
 	initConstantEnv()
+}
+
+func initEmbeddedTLSFromEnv() {
+	TLSCertFile = strings.TrimSpace(os.Getenv("TLS_CERT_FILE"))
+	TLSKeyFile = strings.TrimSpace(os.Getenv("TLS_KEY_FILE"))
+	HTTPSOnly = true
+	TLSDualHTTPSPort = ""
+
+	if TLSCertFile == "" && TLSKeyFile == "" {
+		if GetEnvOrDefaultBool("HTTPS_ONLY", false) {
+			FatalLog("HTTPS_ONLY=true requires TLS_CERT_FILE and TLS_KEY_FILE")
+		}
+		return
+	}
+	if TLSCertFile == "" || TLSKeyFile == "" {
+		FatalLog("TLS_CERT_FILE and TLS_KEY_FILE must both be set when enabling embedded HTTPS")
+	}
+	for _, pair := range []struct {
+		name, path string
+	}{
+		{"TLS_CERT_FILE", TLSCertFile},
+		{"TLS_KEY_FILE", TLSKeyFile},
+	} {
+		st, err := os.Stat(pair.path)
+		if err != nil {
+			FatalLog(fmt.Sprintf("%s: invalid path %q: %v", pair.name, pair.path, err))
+		}
+		if st.IsDir() {
+			FatalLog(fmt.Sprintf("%s: path %q is a directory, expected a file", pair.name, pair.path))
+		}
+	}
+
+	HTTPSOnly = GetEnvOrDefaultBool("HTTPS_ONLY", true)
+	if !HTTPSOnly {
+		TLSDualHTTPSPort = strings.TrimSpace(os.Getenv("HTTPS_PORT"))
+		if TLSDualHTTPSPort == "" {
+			TLSDualHTTPSPort = "3443"
+		}
+	}
 }
 
 func initConstantEnv() {
